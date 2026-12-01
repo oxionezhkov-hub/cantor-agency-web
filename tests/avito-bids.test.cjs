@@ -103,6 +103,24 @@ test('failed writes are not replayed for size errors', async () => {
   assert.equal(r.ok, false);
   assert.equal(c.attempts.length, 1);
 });
+test('bid state falls back from an edge rejection without replaying application access errors', async () => {
+  const c = apiContext('GET', null);
+  vm.runInContext(`fetch = async (url) => {
+    attempts.push(url);
+    if (attempts.length === 1) return new Response('Forbidden', { status: 403 });
+    return Response.json({ items: [] });
+  };`, c);
+  const statePath = 'api("/api/dashboard/mbids/state?offset=0")';
+  assert.equal((await vm.runInContext(statePath, c)).ok, true);
+  assert.equal(c.attempts.length, 2);
+
+  vm.runInContext(`fetch = async (url) => {
+    attempts.push(url);
+    return Response.json({ error: 'forbidden' }, { status: 403 });
+  };`, c);
+  assert.equal((await vm.runInContext(statePath, c)).status, 403);
+  assert.equal(c.attempts.length, 3);
+});
 test('background rendering leaves an active bid input in place', () => {
   const c = vm.createContext({ B: { loaded: true }, document: { activeElement: { matches: () => true } }, renderPending: false });
   const start = page.indexOf('function render() {');
@@ -120,7 +138,7 @@ test('a replaced ad with the same count does not reuse old cached statistics', a
 test('frontend assembles all state pages before returning', async () => {
   const c = vm.createContext({ calls: 0 });
   vm.runInContext(`api = async () => { calls++; return {ok:true, data:{items:[{id:calls}], nextOffset:calls===1?100:null}}; };`, c);
-  vm.runInContext(page.slice(page.indexOf('async function bidsState('), page.indexOf('\nlet bidsLoading')), c);
+  vm.runInContext(page.slice(page.indexOf('const BIDS_PAGE_SIZE'), page.indexOf('\nlet bidsLoading')), c);
   const r = await vm.runInContext('bidsState()', c);
   assert.equal(r.data.items.length, 2);
   assert.equal(r.data.items[1].id, 2);
@@ -128,13 +146,67 @@ test('frontend assembles all state pages before returning', async () => {
 test('a failed second page never returns a partial list as success', async () => {
   const c = vm.createContext({ calls: 0 });
   vm.runInContext(`api = async () => ++calls===1 ? {ok:true,data:{items:[{id:1}],nextOffset:100}} : {ok:false,status:502,data:{error:'unavailable'}};`, c);
-  vm.runInContext(page.slice(page.indexOf('async function bidsState('), page.indexOf('\nlet bidsLoading')), c);
+  vm.runInContext(page.slice(page.indexOf('const BIDS_PAGE_SIZE'), page.indexOf('\nlet bidsLoading')), c);
   const r = await vm.runInContext('bidsState()', c);
   assert.equal(r.ok, false);
   assert.equal(r.data.items, undefined);
 });
+test('frontend merges concurrent pages in offset order and stops at the last page', async () => {
+  const c = vm.createContext({ offsets: [] });
+  vm.runInContext(`
+    api = async (path) => {
+      const offset = Number(path.split('offset=')[1]);
+      offsets.push(offset);
+      if (offset >= 300) return {ok:false, status:502, data:{}};
+      const count = offset === 200 ? 1 : 100;
+      return {ok:true, data:{items:Array.from({length:count}, (_, index) => offset + index),
+        nextOffset:offset === 200 ? null : offset + 100}};
+    };
+  `, c);
+  vm.runInContext(page.slice(page.indexOf('const BIDS_PAGE_SIZE'), page.indexOf('\nlet bidsLoading')), c);
+  const r = await vm.runInContext('bidsState()', c);
+  assert.deepEqual(c.offsets, [0, 100, 200, 300]);
+  assert.deepEqual(Array.from(r.data.items), Array.from({length:201}, (_, index) => index));
+});
+test('initial bid load shows the first page while the rest load and offers a retry on failure', async () => {
+  const elements = new Map();
+  const renders = [];
+  const c = vm.createContext({ B: { loaded: false, items: [] }, renders, sel: new Set(), int: String,
+    $: (id) => {
+      if (!elements.has(id)) elements.set(id, { classList: { toggle() {} }, addEventListener() {} });
+      return elements.get(id);
+    },
+    setMe: () => {},
+  });
+  vm.runInContext(`
+    let finishPage;
+    api = async (path) => path.endsWith('offset=0')
+      ? {ok:true, data:{items:[{key:'a:1'}], nextOffset:100}}
+      : new Promise((resolve) => { finishPage = resolve; });
+    render = () => renders.push(B.items.map(x => x.key).join(','));
+  `, c);
+  vm.runInContext(page.slice(page.indexOf('const BIDS_PAGE_SIZE'), page.indexOf('\nfunction period()')), c);
+
+  const loading = vm.runInContext('bidsLoad()', c);
+  await new Promise(setImmediate);
+  assert.deepEqual(renders, ['a:1']);
+  assert.equal(elements.get('#tableCard').inert, true);
+  assert.match(elements.get('#bidLoadText').textContent, /Загружено объявлений: 1/);
+  vm.runInContext(`finishPage({ok:false, status:502, data:{}})`, c);
+  await loading;
+  assert.match(elements.get('#bidLoadText').textContent, /Не удалось/);
+  assert.equal(c.B.loaded, false);
+
+  const retry = vm.runInContext('bidsLoad()', c);
+  await new Promise(setImmediate);
+  vm.runInContext(`finishPage({ok:true, data:{items:[{key:'a:2'}], nextOffset:null}})`, c);
+  await retry;
+  assert.equal(renders.at(-1), 'a:1,a:2');
+  assert.equal(c.B.loaded, true);
+  assert.equal(elements.get('#tableCard').inert, false);
+});
 test('partial statistics do not turn missing ads into zeroes', async () => {
-  const c = vm.createContext({ B: { items: [{ key: 'a:1', accountId:'a' }, {key:'a:2',accountId:'a'}] }, stats: {}, statsAt:null,
+  const c = vm.createContext({ B: { loaded: true, items: [{ key: 'a:1', accountId:'a' }, {key:'a:2',accountId:'a'}] }, stats: {}, statsAt:null,
     period: () => ['2026-11-17','2026-11-17'], render: () => {},
     api: async () => ({ok:true,data:{stats:{1:{v:4}},partial:true,stale:true}}) });
   vm.runInContext(page.slice(page.indexOf('let statsSeq ='), page.indexOf('\nfunction visible()')), c);
