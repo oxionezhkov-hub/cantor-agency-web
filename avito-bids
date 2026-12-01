@@ -412,6 +412,7 @@ main:has(#pg-feeds:not(.hide)){padding-bottom:10px}
   <main>
     <!-- ═══ Ставки ═══ -->
     <section id="pg-bids" class="hide" style="display:grid;gap:12px">
+      <div id="bidLoadStatus" class="row hide"><span id="bidLoadText" role="status"></span><button type="button" class="btn sm hide" id="bidLoadRetry">Повторить</button></div>
       <div class="panels" id="panels"></div>
       <div class="card" id="tableCard">
         <div class="tools">
@@ -478,16 +479,20 @@ const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JS
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
 async function api(path, opts = {}, pw) {
+  const stateRead = path.startsWith('/api/dashboard/mbids/state?');
+  const firstRoute = route;
   for (let i = 0; i < ROUTES.length; i++) {
-    const idx = (route + i) % ROUTES.length;
+    const idx = (firstRoute + i) % ROUTES.length;
     try {
-      const res = await fetch(ROUTES[idx](path), { ...opts, headers: { 'Content-Type': 'application/json', 'x-dashboard-password': pw || getPw() }, signal: AbortSignal.timeout(90000) });
-      const data = await res.json().catch(() => ({}));
+      const res = await fetch(ROUTES[idx](path), { ...opts, headers: { 'Content-Type': 'application/json', 'x-dashboard-password': pw || getPw() }, signal: AbortSignal.timeout(stateRead ? 20000 : 90000) });
+      const data = (await res.json().catch(() => null)) || {};
       // Яндекс-функция не дождалась воркера (долгий запрос) — пробуем напрямую.
       if ((res.status === 502 || res.status === 504) && (opts.method || 'GET') === 'GET'
           && (data.error === 'upstream_failed' || data.errorType === 'JobResponseTooLong')
           && i < ROUTES.length - 1) continue;
-      route = idx;
+      if (stateRead && i < ROUTES.length - 1 && ([502, 503, 504].includes(res.status)
+          || (res.status === 403 && !data.error) || (res.ok && !Array.isArray(data.items)))) continue;
+      if (!stateRead || res.ok) route = idx;
       return { status: res.status, ok: res.ok, data };
     } catch (e) { /* следующий маршрут */ }
   }
@@ -601,7 +606,7 @@ document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if
 
 /* ═══════════════ Разделы ═══════════════ */
 let page = location.hash === '#feeds' ? 'feeds' : 'bids';
-function setPage(p) {
+function setPage(p, firstBidsPage) {
   page = p;
   $$('[data-page]').forEach((b) => b.classList.toggle('on', b.dataset.page === p));
   $('#pg-bids').classList.toggle('hide', p !== 'bids');
@@ -611,7 +616,7 @@ function setPage(p) {
   history.replaceState(null, '', p === 'feeds' ? '#feeds' : '#bids');
   document.title = p === 'feeds' ? 'Автозагрузка Авито' : 'Ставки Авито';
   if (p === 'feeds' && !F.loaded) feedsLoad();
-  if (p === 'bids' && !B.loaded) bidsLoad().then(loadStats);
+  if (p === 'bids' && !B.loaded) bidsLoad(firstBidsPage).then(loadStats);
   renderSelbar();
 }
 $$('[data-page]').forEach((b) => b.addEventListener('click', () => setPage(b.dataset.page)));
@@ -663,31 +668,66 @@ const STATUS = { ok: 'Успешно', wait: 'Ждём Авито / в очер�
 // «Ждём Авито» — pending с причиной (Авито временно не отдал шкалу ставок); pending без причины — первая проверка, считаем «Успешно».
 const stKey = (x) => (x.status === 'queued' ? 'wait' : x.status === 'pending' ? (x.reason ? 'wait' : 'ok') : x.status);
 
-// Assemble pages before replacing the table; a failed page must not erase saved settings.
-async function bidsState(pw) {
+const BIDS_PAGE_SIZE = 100;
+async function bidsStatePage(offset, pw) {
+  const r = await api(`/api/dashboard/mbids/state?limit=${BIDS_PAGE_SIZE}&offset=${offset}`, {}, pw);
+  if (!r.ok) return r;
+  const { items, nextOffset } = r.data;
+  if (Array.isArray(items) && (nextOffset == null || (Number.isSafeInteger(nextOffset) && nextOffset > offset))) return r;
+  return { ok: false, status: 502, data: { error: 'Сервер вернул неполный список объявлений' } };
+}
+
+// Render the first page on initial load. Replace an already usable table only after all pages arrive.
+async function bidsState(firstPage, onProgress = () => {}) {
   const items = [];
-  let offset = 0;
+  let pages = [firstPage || bidsStatePage(0)];
   for (;;) {
-    const r = await api(`/api/dashboard/mbids/state?limit=100&offset=${offset}`, {}, pw);
-    if (!r.ok) return r;
-    items.push(...r.data.items);
-    if (r.data.nextOffset == null) return { ...r, data: { ...r.data, items } };
-    if (r.data.nextOffset <= offset) return { ok: false, status: 502, data: { error: 'Не удалось загрузить следующую страницу' } };
-    offset = r.data.nextOffset;
+    let nextOffset, pageSize;
+    for (const response of pages) {
+      const r = await response;
+      if (!r.ok) return r;
+      items.push(...r.data.items);
+      nextOffset = r.data.nextOffset;
+      if (nextOffset == null) return { ...r, data: { ...r.data, items } };
+      pageSize = r.data.items.length;
+      onProgress(r.data, items.length);
+    }
+    // The state API uses fixed-size offsets. Read a few pages at a time and commit them in order.
+    const offsets = [nextOffset];
+    if (pageSize === BIDS_PAGE_SIZE) offsets.push(nextOffset + BIDS_PAGE_SIZE, nextOffset + 2 * BIDS_PAGE_SIZE);
+    pages = offsets.map((offset) => bidsStatePage(offset));
   }
 }
+
+function bidsLoadStatus(message = '', retry = false) {
+  $('#bidLoadText').textContent = message;
+  $('#bidLoadRetry').classList.toggle('hide', !retry);
+  $('#bidLoadStatus').classList.toggle('hide', !message);
+  $('#tableCard').inert = !!message;
+}
 let bidsLoading = null;
-function bidsLoad() {
+function bidsLoad(firstPage) {
   if (bidsLoading) return bidsLoading;
   bidsLoading = (async () => {
-    const r = await bidsState();
-    if (r.status === 401) return showGate();
+    const initial = !B.loaded;
+    if (initial) bidsLoadStatus('Загружаем объявления…');
+    const r = await bidsState(firstPage, (data, count) => {
+      if (!initial) return;
+      if (count === data.items.length) {
+        Object.assign(B, data);
+        setMe(data.me);
+        render();
+      }
+      bidsLoadStatus(`Загружено объявлений: ${int(count)}. Загружаем остальные…`);
+    });
+    if (r.status === 401) { bidsLoadStatus(); return showGate(); }
     if (!r.ok) {
       if (B.loaded) toast(r.data.error || 'Не удалось обновить список');
-      else $('#rows').innerHTML = `<tr><td>${emptyState('info', r.data.error || 'Не удалось загрузить')}</td></tr>`;
+      else bidsLoadStatus('Не удалось загрузить весь список объявлений.', true);
       return;
     }
     Object.assign(B, r.data, { loaded: true });
+    bidsLoadStatus();
     setMe(r.data.me);
     const keys = new Set(B.items.map((x) => x.key));
     [...sel].forEach((k) => { if (!keys.has(k)) sel.delete(k); });
@@ -695,6 +735,7 @@ function bidsLoad() {
   })().finally(() => { bidsLoading = null; });
   return bidsLoading;
 }
+$('#bidLoadRetry').addEventListener('click', () => bidsLoad().then(loadStats));
 
 function period() {
   const p = $('#period').value, t = mskToday();
@@ -705,6 +746,7 @@ function period() {
 }
 let statsSeq = 0, statsErr = '', statsPeriod = '';
 async function loadStats() {
+  if (!B.loaded) return;
   const seq = ++statsSeq;
   const [from, to] = period();
   const accs = [...new Set(B.items.map((x) => x.accountId))];
@@ -762,7 +804,7 @@ function visible() {
 let renderPending = false;
 // Background refreshes must not replace an input while the user is typing a bid.
 function render() {
-  if (!B.loaded) return;
+  if (!B.loaded && !B.items.length) return;
   if (document.activeElement && document.activeElement.matches('#rows input[data-bid]')) {
     renderPending = true;
     return;
@@ -1827,17 +1869,15 @@ function showGate() {
 $('#gateForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const pw = $('#gatePw').value;
-  const r = await bidsState(pw);
+  const r = await bidsStatePage(0, pw);
   if (r.status === 401) { $('#gateErr').textContent = 'Неверный пароль'; return; }
   if (!r.ok) { $('#gateErr').textContent = r.data.error || 'Не удалось загрузить кабинет'; return; }
   try { localStorage.setItem(PW_KEY, pw); } catch (err) {}
   $('#gate').hidden = true; $('#app').hidden = false;
-  if (r.ok) { Object.assign(B, r.data, { loaded: true }); setMe(r.data.me); }
-  start();
+  start(r);
 });
-function start() {
-  setPage(page);
-  if (B.loaded) { render(); loadStats(); }
+function start(firstBidsPage) {
+  setPage(page, firstBidsPage);
   setInterval(() => { if (page === 'bids' && !modalEl && !popEl && !document.hidden) bidsLoad(); }, 60000);
   setInterval(() => { if (page === 'bids' && !document.hidden && $('#period').value === 'today') loadStats(); }, 600000);
 }
