@@ -23,7 +23,7 @@ export default {
       const privateHeaders = {
         ...headers,
         "cache-control": "no-store, private",
-        vary: "x-demo-password",
+        vary: "cookie, x-demo-password",
       };
       if (path === "/api/demo/tutor-materials") return tutorMaterials(request, env, privateHeaders);
       if (path === "/api/demo/ai-manager") {
@@ -110,7 +110,7 @@ export default {
       return Response.json(
         {
           error: "preview_only",
-          message: "Рабочие операции отключены. В демо доступны только защищённые маршруты чтения.",
+          message: "Этот маршрут недоступен в превью.",
         },
         { status: 503, headers: { ...headers, "cache-control": "no-store" } },
       );
