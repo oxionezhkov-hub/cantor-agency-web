@@ -8,6 +8,7 @@ import {
   type TutorProfile,
 } from "./tutor-profile-model.ts";
 import { useTutorProfileEditor } from "./tutor-profile-store.ts";
+import { TutorMaterials } from "./tutor-materials.tsx";
 import "./tutor-profile.css";
 
 export function TutorProfilePage() {
@@ -50,125 +51,130 @@ export function TutorProfilePage() {
   }
 
   return (
-    <section className="st-card tutor-profile">
-      <h2 className="tutor-profile-title">{snapshot?.tutor || "Профиль преподавателя"}</h2>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (!editable || !changed || pending || saving) return;
-          const normalized = { ...values };
-          for (const { key } of TUTOR_PROFILE_FIELDS) normalized[key] = normalized[key].trim();
-          setSaving(true);
-          setError("");
-          try {
-            if (!(await save(normalized))) {
-              setError("Кабинет сменился. Откройте настройки снова.");
-              return;
+    <>
+      <section className="st-card tutor-profile">
+        <h2 className="tutor-profile-title">{snapshot?.tutor || "Профиль преподавателя"}</h2>
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (!editable || !changed || pending || saving) return;
+            const normalized = { ...values };
+            for (const { key } of TUTOR_PROFILE_FIELDS) normalized[key] = normalized[key].trim();
+            setSaving(true);
+            setError("");
+            try {
+              if (!(await save(normalized))) {
+                setError("Кабинет сменился. Откройте настройки снова.");
+                return;
+              }
+              setValues(normalized);
+              setNotice(snapshot ? "Профиль сохранён." : "Профиль сохранён для текущего сеанса.");
+            } catch (reason) {
+              setError(reason instanceof Error ? reason.message : "Не удалось сохранить профиль.");
+            } finally {
+              setSaving(false);
             }
-            setValues(normalized);
-            setNotice(snapshot ? "Профиль сохранён." : "Профиль сохранён для текущего сеанса.");
-          } catch (reason) {
-            setError(reason instanceof Error ? reason.message : "Не удалось сохранить профиль.");
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        <div className="tutor-profile-fields">
-          {TUTOR_PROFILE_FIELDS.map(({ key, label, limit }) => (
-            <label key={key} className={key === "cases" ? "tutor-profile-wide" : undefined}>
-              <span>{label}</span>
-              <textarea
-                value={values[key]}
-                rows={key === "cases" ? 4 : 2}
-                maxLength={limit}
-                disabled={!editable || saving}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setValues((current) => ({ ...current, [key]: value }));
-                  setNotice("");
-                }}
-              />
-            </label>
-          ))}
-        </div>
-
-        {editable && (
-          <div className="tutor-profile-import">
-            <div className="tutor-profile-import-intro">
-              <label htmlFor={inputId} className="st-button tutor-profile-upload">
-                <FileUp size={16} aria-hidden="true" />
-                Загрузить файл
+          }}
+        >
+          <div className="tutor-profile-fields">
+            {TUTOR_PROFILE_FIELDS.map(({ key, label, limit }) => (
+              <label key={key} className={key === "cases" ? "tutor-profile-wide" : undefined}>
+                <span>{label}</span>
+                <textarea
+                  value={values[key]}
+                  rows={key === "cases" ? 4 : 2}
+                  maxLength={limit}
+                  disabled={!editable || saving}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setValues((current) => ({ ...current, [key]: value }));
+                    setNotice("");
+                  }}
+                />
               </label>
-              <input
-                id={inputId}
-                type="file"
-                accept=".txt,.csv,.tsv"
-                disabled={saving}
-                onChange={reviewFile}
-              />
-              <small>
-                UTF-8, до 64 КБ. В TXT используйте строки «Предмет: …», в CSV или TSV — столбцы
-                «Поле» и «Значение».
-              </small>
-            </div>
-            {pending && (
-              <section className="tutor-profile-review" aria-label="Проверка импорта">
-                <h3>Проверьте значения из файла</h3>
-                <dl>
-                  {TUTOR_PROFILE_FIELDS.filter(({ key }) => pending[key]).map(({ key, label }) => (
-                    <div key={key}>
-                      <dt>
-                        {label}
-                        {values[key] && values[key] !== pending[key] ? " · замена" : ""}
-                      </dt>
-                      <dd>{pending[key]}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="tutor-profile-actions">
-                  <button className="st-button" type="button" onClick={() => setPending(null)}>
-                    Отмена
-                  </button>
-                  <button
-                    className="st-button"
-                    type="button"
-                    onClick={() => {
-                      setValues((current) => ({ ...current, ...pending }));
-                      setPending(null);
-                      setNotice("Поля заполнены из файла. Сохраните изменения.");
-                    }}
-                  >
-                    Заполнить поля
-                  </button>
-                </div>
-              </section>
-            )}
+            ))}
           </div>
-        )}
-        {!editable && <p role="status">Хранилище профиля сейчас недоступно.</p>}
 
-        {error && (
-          <p className="tutor-profile-error" role="alert">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p className="tutor-profile-notice" role="status">
-            {notice}
-          </p>
-        )}
-        <div className="tutor-profile-actions tutor-profile-save">
-          {!snapshot && <small>Изменения доступны в текущем сеансе.</small>}
-          <button
-            type="submit"
-            className="st-primary"
-            disabled={!editable || !changed || saving || Boolean(pending)}
-          >
-            {saving ? "Сохраняем…" : "Сохранить профиль"}
-          </button>
-        </div>
-      </form>
-    </section>
+          {editable && (
+            <div className="tutor-profile-import">
+              <div className="tutor-profile-import-intro">
+                <label htmlFor={inputId} className="st-button tutor-profile-upload">
+                  <FileUp size={16} aria-hidden="true" />
+                  Загрузить файл
+                </label>
+                <input
+                  id={inputId}
+                  type="file"
+                  accept=".txt,.csv,.tsv"
+                  disabled={saving}
+                  onChange={reviewFile}
+                />
+                <small>
+                  UTF-8, до 64 КБ. В TXT используйте строки «Предмет: …», в CSV или TSV — столбцы
+                  «Поле» и «Значение».
+                </small>
+              </div>
+              {pending && (
+                <section className="tutor-profile-review" aria-label="Проверка импорта">
+                  <h3>Проверьте значения из файла</h3>
+                  <dl>
+                    {TUTOR_PROFILE_FIELDS.filter(({ key }) => pending[key]).map(
+                      ({ key, label }) => (
+                        <div key={key}>
+                          <dt>
+                            {label}
+                            {values[key] && values[key] !== pending[key] ? " · замена" : ""}
+                          </dt>
+                          <dd>{pending[key]}</dd>
+                        </div>
+                      ),
+                    )}
+                  </dl>
+                  <div className="tutor-profile-actions">
+                    <button className="st-button" type="button" onClick={() => setPending(null)}>
+                      Отмена
+                    </button>
+                    <button
+                      className="st-button"
+                      type="button"
+                      onClick={() => {
+                        setValues((current) => ({ ...current, ...pending }));
+                        setPending(null);
+                        setNotice("Поля заполнены из файла. Сохраните изменения.");
+                      }}
+                    >
+                      Заполнить поля
+                    </button>
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+          {!editable && <p role="status">Хранилище профиля сейчас недоступно.</p>}
+
+          {error && (
+            <p className="tutor-profile-error" role="alert">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p className="tutor-profile-notice" role="status">
+              {notice}
+            </p>
+          )}
+          <div className="tutor-profile-actions tutor-profile-save">
+            {!snapshot && <small>Изменения доступны в текущем сеансе.</small>}
+            <button
+              type="submit"
+              className="st-primary"
+              disabled={!editable || !changed || saving || Boolean(pending)}
+            >
+              {saving ? "Сохраняем…" : "Сохранить профиль"}
+            </button>
+          </div>
+        </form>
+      </section>
+      <TutorMaterials />
+    </>
   );
 }
