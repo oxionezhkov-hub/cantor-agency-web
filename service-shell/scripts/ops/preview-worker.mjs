@@ -5,6 +5,7 @@ import { readDobrynina } from "./dobrynina-source.mjs";
 import { passwordAuthorized, imageSessionCookie, sessionAuthorized } from "./demo-session.mjs";
 import { campaignSuggestion } from "./campaign-ai.mjs";
 import { readTutorProfile, saveTutorProfile } from "./tutor-profile.mjs";
+import { tutorMaterials } from "./tutor-materials.mjs";
 // Workspace edits use fixed preview KV keys. Avito remains read-only.
 export default {
   async fetch(request, env) {
@@ -24,6 +25,7 @@ export default {
         "cache-control": "no-store, private",
         vary: "x-demo-password",
       };
+      if (path === "/api/demo/tutor-materials") return tutorMaterials(request, env, privateHeaders);
       if (path === "/api/demo/ai-manager") {
         if (!(await passwordAuthorized(request, env.DEMO_PASSWORD_SHA256)) && !(await sessionAuthorized(request, env.DEMO_PASSWORD_SHA256))) return Response.json({error:"unauthorized"},{status:401,headers:privateHeaders});
         return aiManager(request,env,privateHeaders);
