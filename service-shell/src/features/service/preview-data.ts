@@ -1,3 +1,5 @@
+import type { TutorProfile } from "./tutor-profile-model.ts";
+
 export type PreviewDaily = {
   date: string;
   budget: number;
@@ -66,6 +68,7 @@ export type PreviewSnapshot = {
   liveMoney?: LiveMoney;
   tutor: string;
   tutorAvatarUrl?: string;
+  tutorProfile?: { editable: boolean; fields?: TutorProfile };
   subject: string;
   readAt: string;
   catalogAt: number | null;

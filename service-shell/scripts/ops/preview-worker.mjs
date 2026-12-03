@@ -4,7 +4,8 @@ import { aiManager } from "./ai-manager.mjs";
 import { readDobrynina } from "./dobrynina-source.mjs";
 import { passwordAuthorized, imageSessionCookie, sessionAuthorized } from "./demo-session.mjs";
 import { campaignSuggestion } from "./campaign-ai.mjs";
-// The demo source exposes only fixed-account KV reads. No external API or writes.
+import { readTutorProfile, saveTutorProfile } from "./tutor-profile.mjs";
+// Workspace edits use fixed preview KV keys. Avito remains read-only.
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -26,6 +27,11 @@ export default {
       if (path === "/api/demo/ai-manager") {
         if (!(await passwordAuthorized(request, env.DEMO_PASSWORD_SHA256)) && !(await sessionAuthorized(request, env.DEMO_PASSWORD_SHA256))) return Response.json({error:"unauthorized"},{status:401,headers:privateHeaders});
         return aiManager(request,env,privateHeaders);
+      }
+      if (path === "/api/demo/tutor-profile") {
+        if (!(await sessionAuthorized(request, env.DEMO_PASSWORD_SHA256)))
+          return Response.json({ error: "unauthorized" }, { status: 401, headers: privateHeaders });
+        return saveTutorProfile(request, env, privateHeaders);
       }
       if (request.method !== "GET")
         return Response.json(
@@ -80,6 +86,7 @@ export default {
             return `${url.origin}/api/demo/image?key=${key}`;
           };
           data.live = {};
+          data.tutorProfile = await readTutorProfile(env);
           data.chats = data.chats.map(({messages,...chat})=>{const last=(messages||[]).at(-1);return {...chat,lastText:chat.lastText||last?.text||"",lastAuthor:chat.lastAuthor||last?.author,lastMessageId:last?.id};});
           data.tutorAvatarUrl = await localAvatar(data.tutorAvatarUrl);
           await Promise.all(data.chats.map(async (chat) => {

@@ -14,29 +14,44 @@ function subscribe(listener: () => void) {
   };
 }
 
-function currentProfile() {
+export function readTutorProfile() {
   const snapshot = getPreviewData();
   if (!snapshot) return sampleProfile;
   const cached = profiles.get(snapshot);
   if (cached) return cached;
-  const profile = prefillTutorProfile(snapshot);
+  const profile = snapshot.tutorProfile?.fields ?? prefillTutorProfile(snapshot);
   profiles.set(snapshot, profile);
   return profile;
 }
 
 export function useTutorProfile() {
-  return useSyncExternalStore(subscribe, currentProfile, currentProfile);
+  return useSyncExternalStore(subscribe, readTutorProfile, readTutorProfile);
 }
 
 export function useTutorProfileEditor() {
   const saved = useTutorProfile();
   const [scope] = useState(() => getPreviewData() ?? sampleScope);
 
-  function save(profile: TutorProfile) {
+  async function save(profile: TutorProfile) {
     const snapshot = getPreviewData();
     if (scope !== (snapshot ?? sampleScope)) return false;
-    if (snapshot) profiles.set(snapshot, profile);
-    else sampleProfile = profile;
+    if (snapshot) {
+      const result = await fetch("/api/demo/tutor-profile", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify(profile),
+      });
+      if (!result.ok) {
+        throw new Error(
+          result.status === 401
+            ? "Сеанс завершён. Откройте кабинет снова."
+            : "Не удалось сохранить профиль. Попробуйте ещё раз.",
+        );
+      }
+      profiles.set(snapshot, await result.json());
+    } else sampleProfile = profile;
     listeners.forEach((listener) => listener());
     return true;
   }
