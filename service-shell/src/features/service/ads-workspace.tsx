@@ -652,6 +652,12 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
       )}
       <div className="aw-editor-layout">
         <div className="aw-editor-body">
+          {getPreviewData()?.ads.find((a) => a.id === edit.id)?.photoCoverage?.kind ===
+          "messenger-thumbnail" ? (
+            <p className="aw-notice">
+              Доступна миниатюра из диалога Авито. Полная галерея объявления не загружена.
+            </p>
+          ) : null}
           {notice && (
             <div className="aw-notice" role="status">
               {notice}

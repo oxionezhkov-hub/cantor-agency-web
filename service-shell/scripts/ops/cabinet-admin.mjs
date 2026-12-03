@@ -1,3 +1,4 @@
+import { fetchOwnedAvitoImage } from "./cabinet-messenger-media.mjs";
 import { aiManager } from "./ai-manager.mjs";
 import { normalizeCabinetAiSettings } from "./cabinet-ai-settings.mjs";
 import { activeTrackerProjects, trackerProjects } from "./tracker-inventory.mjs";
@@ -570,8 +571,22 @@ export async function cabinetApi(request, env) {
   }
   if (path === "/api/cabinet/media" && method === "GET") {
     const key = url.searchParams.get("key");
-    if (!/^[a-f0-9]{64}$/.test(key || "") || parts[1] !== "6c974a5d5326")
+    if (!/^[a-f0-9]{64}$/.test(key || "") || [...url.searchParams.keys()].some((k) => k !== "key"))
       return fail("not_found", 404);
+    const asset = await stub.messengerImage(token, key);
+    if (asset) {
+      const image = await fetchOwnedAvitoImage(asset);
+      return image
+        ? new Response(image.body, {
+            headers: {
+              ...publicHeaders,
+              "content-type": image.type,
+              "referrer-policy": "no-referrer",
+            },
+          })
+        : fail("image_unavailable", 502);
+    }
+    if (parts[1] !== "6c974a5d5326") return fail("not_found", 404);
     if (!(await stub.canReadMedia(token, key))) return fail("not_found", 404);
     const image = await env.CABINET_DOBRYNINA_MEDIA?.get(`image:${key}`, "arrayBuffer");
     if (!image) return fail("not_found", 404);

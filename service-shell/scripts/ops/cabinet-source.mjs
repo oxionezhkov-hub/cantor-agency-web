@@ -1,3 +1,4 @@
+import { observedMessengerMedia } from "./cabinet-messenger-media.mjs";
 const origin = "https://api.avito.ru";
 export const PAGE_SIZE = 25;
 export const MAX_PAGES = 20;
@@ -242,7 +243,14 @@ export async function readPage(env, token, userId, phase, page, chatId) {
     const list = rows(data, "chats");
     return {
       more: list.length === PAGE_SIZE,
-      items: list.map((entry) => chat(entry, userId)).filter((entry) => entry.id && entry.lastAt),
+      items: (
+        await Promise.all(
+          list.map(async (entry) => ({
+            ...chat(entry, userId),
+            ownedMedia: await observedMessengerMedia(entry, userId),
+          })),
+        )
+      ).filter((entry) => entry.id && entry.lastAt),
     };
   }
   if (phase === "messages" && id(chatId)) {

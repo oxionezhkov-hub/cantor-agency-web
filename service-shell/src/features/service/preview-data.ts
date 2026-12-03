@@ -19,6 +19,12 @@ export type PreviewAd = {
   url: string;
   description: string | null;
   photos?: string[];
+  photoCoverage?: {
+    kind: "historical-gallery" | "messenger-thumbnail" | "unavailable";
+    complete: false;
+    reportedCount?: number | null;
+    observedAt?: string;
+  };
   address?: string;
   autoloadId?: string;
   startsAt?: string;
@@ -85,7 +91,13 @@ export type PreviewSnapshot = {
       spendRub: number | null;
     }[];
   };
-  mediaCoverage?: { source: "historical" | "unavailable"; observedAt?: string };
+  mediaCoverage?: {
+    source: "historical" | "mixed" | "official-messenger" | "unavailable";
+    observedAt?: string;
+    avatarSource?: string;
+    thumbnailAds?: number;
+    galleryComplete?: boolean;
+  };
   profileFacts?: {
     confirmed: { displayName: string; profileUrl: string } | null;
     suggestions: string[];

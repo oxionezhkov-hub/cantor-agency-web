@@ -1,3 +1,4 @@
+import { projectMessengerMedia } from "./cabinet-messenger-media.mjs";
 import { readLinkedFeed } from "./cabinet-linked-feed.mjs";
 import {
   initialCabinetAiSettings,
@@ -362,6 +363,16 @@ export class CabinetStorage extends DurableObject {
       models: managedAiModels,
       ...(historical && stored && settings.source !== "verified-history" ? { historical } : {}),
     };
+  }
+  messengerImage(token, key) {
+    const identity = this.identify(token);
+    if (!identity || identity.mustChangePassword) return null;
+    const projection = projectMessengerMedia(
+      this.records("chats"),
+      this.records("ads").map((a) => a.id),
+      this.connection(identity.workspaceId)?.userId,
+    );
+    return projection.assets.get(key) || null;
   }
   async canReadMedia(token, key) {
     const identity = this.identify(token);
@@ -828,6 +839,11 @@ export class CabinetStorage extends DurableObject {
         JSON.parse(value),
       ]),
     );
+    const messengerMedia = projectMessengerMedia(
+      this.records("chats"),
+      ads.map((a) => a.id),
+      this.connection(job.id).userId,
+    );
     return {
       ...summary.stats,
       balance: summary.balance,
@@ -835,7 +851,9 @@ export class CabinetStorage extends DurableObject {
       adMetrics: summary["ad-metrics"] || undefined,
       workspaceId: job.id,
       tutor: this.connection(job.id).name,
-      tutorAvatarUrl: summary.media?.avatarUrl,
+      tutorAvatarUrl: messengerMedia.avatar
+        ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
+        : summary.media?.avatarUrl,
       profileFacts: {
         confirmed: summary.profile || null,
         suggestions: [
@@ -862,8 +880,24 @@ export class CabinetStorage extends DurableObject {
         coverage: { complete: summary.stats?.accountDaily?.length === 14 },
       },
       mediaCoverage: {
-        source: summary.media ? "historical" : "unavailable",
-        observedAt: summary.media?.observedAt,
+        source: messengerMedia.assets.size
+          ? summary.media
+            ? "mixed"
+            : "official-messenger"
+          : summary.media
+            ? "historical"
+            : "unavailable",
+        avatarSource: messengerMedia.avatar
+          ? "official-messenger"
+          : summary.media?.avatarUrl
+            ? "historical"
+            : "unavailable",
+        thumbnailAds: Object.keys(messengerMedia.thumbs).length,
+        galleryComplete: false,
+        observedAt:
+          messengerMedia.avatar?.observedAt ||
+          Object.values(messengerMedia.thumbs)[0]?.observedAt ||
+          summary.media?.observedAt,
       },
       subject: "",
       readAt: job.updatedAt,
@@ -872,9 +906,25 @@ export class CabinetStorage extends DurableObject {
       ads: ads.map((ad) => ({
         ...ad,
         description: ad.description || historicalText.get(ad.id) || null,
-        photos: summary.media?.adPhotos?.[ad.id] || [],
+        photos: summary.media?.adPhotos?.[ad.id]?.length
+          ? summary.media.adPhotos[ad.id]
+          : messengerMedia.thumbs[ad.id]
+            ? [`/api/cabinet/media?key=${messengerMedia.thumbs[ad.id].key}`]
+            : [],
+        photoCoverage: summary.media?.adPhotos?.[ad.id]?.length
+          ? { kind: "historical-gallery", complete: false }
+          : messengerMedia.thumbs[ad.id]
+            ? {
+                kind: "messenger-thumbnail",
+                complete: false,
+                reportedCount: messengerMedia.thumbs[ad.id].reportedCount,
+                observedAt: messengerMedia.thumbs[ad.id].observedAt,
+              }
+            : { kind: "unavailable", complete: false },
       })),
-      chats: this.records("chats").sort((a, b) => b.lastAt - a.lastAt),
+      chats: this.records("chats")
+        .map(({ ownedMedia, ...chat }) => chat)
+        .sort((a, b) => b.lastAt - a.lastAt),
       daily: [],
       importStatus: this.summary(),
     };
