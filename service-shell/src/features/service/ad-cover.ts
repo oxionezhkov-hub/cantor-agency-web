@@ -9,13 +9,16 @@ async function loadImage(src: string) {
 
 export async function createAdCover(
   portrait: string,
-  background: string,
+  background: string | null,
   title: string,
   subtitle: string,
   style: CoverStyle,
 ) {
   await document.fonts.ready;
-  const [photo, artwork] = await Promise.all([loadImage(portrait), loadImage(background)]);
+  const [photo, artwork] = await Promise.all([
+    loadImage(portrait),
+    background ? loadImage(background) : null,
+  ]);
   const canvas = document.createElement("canvas");
   canvas.width = 960;
   canvas.height = 720;
@@ -24,16 +27,25 @@ export async function createAdCover(
   const dark = style === "green";
   const paper = dark ? "#233c33" : "#f2eee3";
   const ink = dark ? "#fcf4e3" : "#223e33";
-  const backgroundScale = Math.max(960 / artwork.naturalWidth, 720 / artwork.naturalHeight);
-  const bw = artwork.naturalWidth * backgroundScale;
-  const bh = artwork.naturalHeight * backgroundScale;
-  ctx.drawImage(artwork, (960 - bw) / 2, (720 - bh) / 2, bw, bh);
-  const wash = ctx.createLinearGradient(0, 0, 960, 0);
-  wash.addColorStop(0, paper);
-  wash.addColorStop(0.47, paper);
-  wash.addColorStop(1, dark ? "#233c3370" : "#f2eee370");
-  ctx.fillStyle = wash;
-  ctx.fillRect(0, 0, 960, 720);
+  if (artwork) {
+    const backgroundScale = Math.max(960 / artwork.naturalWidth, 720 / artwork.naturalHeight);
+    const bw = artwork.naturalWidth * backgroundScale;
+    const bh = artwork.naturalHeight * backgroundScale;
+    ctx.drawImage(artwork, (960 - bw) / 2, (720 - bh) / 2, bw, bh);
+    const wash = ctx.createLinearGradient(0, 0, 960, 0);
+    wash.addColorStop(0, paper);
+    wash.addColorStop(0.47, paper);
+    wash.addColorStop(1, dark ? "#233c3370" : "#f2eee370");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, 960, 720);
+  } else {
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, 960, 720);
+    ctx.fillStyle = dark ? "#345645" : "#dfd8c5";
+    ctx.beginPath();
+    ctx.roundRect(495, 36, 436, 648, 80);
+    ctx.fill();
+  }
 
   const scale = Math.min(404 / photo.naturalWidth, 609 / photo.naturalHeight);
   const width = photo.naturalWidth * scale;

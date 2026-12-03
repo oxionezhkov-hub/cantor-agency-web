@@ -70,7 +70,11 @@ export function checkAdVariants(
 ) {
   const errors: string[] = [];
   const warnings: string[] = [];
-  if (title.length > 50) errors.push("Сократите заголовок до 50 символов.");
+  const titles = (cities.length ? cities : [""]).map((city) => title.replaceAll("{город}", city));
+  if (titles.some((value) => !value.trim() || value.length > 50))
+    errors.push("Заголовок должен содержать от 1 до 50 символов для каждого города.");
+  if (titles.some((value) => /[{}]/.test(value)))
+    errors.push("В заголовке из подстановок допустима только {город}.");
   if (texts.some((text) => !text || text.length > 4000))
     errors.push("Описание должно содержать от 1 до 4 000 символов.");
   if (texts.some((text) => /[{}]|\*\*/.test(text)))
@@ -83,12 +87,14 @@ export function checkAdVariants(
     errors.push("Уберите внешние ссылки и контактные данные из описания.");
   if (texts.some((text) => text.split(/\n\s*\n/).filter(Boolean).length < 3))
     warnings.push("Разделите описание на абзацы: предложение, формат занятий и следующий шаг.");
-  for (const text of new Set(texts)) errors.push(...getAdPreflightWarnings({ title, text, price }));
+  texts.forEach((text, index) =>
+    errors.push(...getAdPreflightWarnings({ title: titles[index] ?? title, text, price })),
+  );
   const repeats = cities.filter((city, index) =>
     existing.some(
       (ad) =>
         adKey(ad.city) === adKey(city) &&
-        (adKey(ad.title) === adKey(title) ||
+        (adKey(ad.title) === adKey(titles[index]) ||
           (adKey(ad.text) && adKey(ad.text) === adKey(texts[index]))),
     ),
   );
