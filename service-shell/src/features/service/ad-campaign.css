@@ -276,3 +276,68 @@
   height: 56px;
   object-fit: contain;
 }
+
+.ac-brief {
+  margin-top: 16px;
+}
+.ac-brief-messages {
+  display: grid;
+  gap: 8px;
+  max-height: 390px;
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 2px;
+  margin-bottom: 12px;
+}
+.ac-brief-messages > :last-child {
+  overflow-anchor: auto;
+}
+.ac-brief-exchange {
+  display: grid;
+  gap: 8px;
+}
+.ac-brief .ac-brief-message,
+.ac-brief .ac-brief-answer {
+  width: fit-content;
+  max-width: min(94%, 540px);
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ac-brief-message {
+  background: var(--color-bg);
+  justify-self: start;
+}
+.ac-brief-answer {
+  background: var(--color-ink);
+  color: var(--color-surface);
+  justify-self: end;
+}
+.ac-brief-profile {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.ac-brief-profile dt {
+  font-weight: 500;
+}
+.ac-brief-profile dd {
+  margin: 0;
+  white-space: pre-line;
+}
+.ac-brief-form label {
+  margin-top: 0;
+}
+.ac-cover-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: #f2eee3;
+}
+.ac-cover-swatch--green {
+  background: #233c33;
+}

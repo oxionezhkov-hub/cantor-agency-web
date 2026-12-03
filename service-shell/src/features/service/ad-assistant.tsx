@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ImagePlus, Sparkles } from "lucide-react";
+import { AdBriefChat } from "./ad-brief-chat";
+import { adPrice, splitAdCities } from "./ad-brief-model";
+import { useTutorProfile } from "./tutor-profile-store";
+import { useTutorPhotoCandidates } from "./tutor-materials-data";
 import { AdsSelect } from "./ads-controls";
 import { adVariants, checkAdVariants, recommendAdSettings } from "./ad-assistant-model";
 import { createAdCover, type CoverStyle } from "./ad-cover";
@@ -32,7 +36,7 @@ export function AdAssistant({
   onAdd: (drafts: CampaignDraft[]) => boolean;
   onBatch: () => void;
 }) {
-  const [mode, setMode] = useState<"request" | "template">("request");
+  const [mode, setMode] = useState<"guided" | "request" | "template">("guided");
   const [sourceId, setSourceId] = useState("");
   const [request, setRequest] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -42,6 +46,7 @@ export function AdAssistant({
   const [photo, setPhoto] = useState("");
   const [portrait, setPortrait] = useState<File | null>(null);
   const [background, setBackground] = useState("");
+  const [localCover, setLocalCover] = useState(false);
   const [coverTitle, setCoverTitle] = useState("");
   const [coverSubtitle, setCoverSubtitle] = useState("");
   const [coverStyle, setCoverStyle] = useState<CoverStyle>("cream");
@@ -51,22 +56,18 @@ export function AdAssistant({
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(0);
+  const profile = useTutorProfile();
+  const materialPhotos = useTutorPhotoCandidates().filter(({ url }) => !url.startsWith("blob:"));
   const selected = sources.find((item) => item.id === sourceId);
-  const cities = [
-    ...new Map(
-      draft?.cities
-        .split(/[,;\n]+/)
-        .map((city) => city.trim())
-        .filter(Boolean)
-        .map((city) => [city.toLocaleLowerCase("ru"), city]),
-    ).values(),
-  ];
-  const price = Number(draft?.price.replace(",", "."));
+  const cities = splitAdCities(draft?.cities ?? "");
+  const price = adPrice(draft?.price ?? "");
   const historical = sources.filter((item) => item.status !== "draft");
   const recommendations = recommendAdSettings(historical);
   const texts = adVariants(draft?.text ?? "", cities.length ? cities : [""]);
   const checks = checkAdVariants(draft?.title.trim() ?? "", texts, price, cities, historical);
-  const preview = texts[Math.max(0, cities.indexOf(previewCity))] ?? "";
+  const previewIndex = Math.max(0, cities.indexOf(previewCity));
+  const preview = texts[previewIndex] ?? "";
+  const previewTitle = draft?.title.trim().replaceAll("{город}", cities[previewIndex] ?? "");
   const availablePhotos = [
     ...new Set([...(draft?.photos ?? []), ...references.flatMap((item) => item.photos)]),
   ].slice(0, 8);
@@ -79,6 +80,20 @@ export function AdAssistant({
     cities.length > 0 &&
     cities.length <= 100
   );
+
+  function reviewDraft(next: Draft, examples: Source[] = []) {
+    setDraft(next);
+    setReferences(examples);
+    setApproved(false);
+    setImage("");
+    setPhoto("");
+    setPortrait(null);
+    setBackground("");
+    setLocalCover(false);
+    setReviewed("");
+    setPreviewCity("");
+    setError("");
+  }
 
   async function prepare() {
     setBusy("draft");
@@ -123,28 +138,24 @@ export function AdAssistant({
               })),
               template: mode === "template",
             });
-      setDraft({
-        title: result.draft.title,
-        text: result.draft.text,
-        cities: (result.draft.cities.length ? result.draft.cities : [baseline?.city || ""]).join(
-          ", ",
-        ),
-        price: String(
-          Number.isFinite(result.draft.price)
-            ? result.draft.price
-            : Number.isFinite(baseline?.price)
-              ? baseline?.price
-              : "",
-        ),
-        photos: baseline?.photos ?? [],
-      });
-      setReferences(examples);
-      setApproved(false);
-      setImage("");
-      setPhoto("");
-      setPortrait(null);
-      setBackground("");
-      setReviewed("");
+      reviewDraft(
+        {
+          title: result.draft.title,
+          text: result.draft.text,
+          cities: (result.draft.cities.length ? result.draft.cities : [baseline?.city || ""]).join(
+            ", ",
+          ),
+          price: String(
+            Number.isFinite(result.draft.price)
+              ? result.draft.price
+              : Number.isFinite(baseline?.price)
+                ? baseline?.price
+                : "",
+          ),
+          photos: baseline?.photos ?? [],
+        },
+        examples,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось подготовить черновик.");
     } finally {
@@ -152,14 +163,14 @@ export function AdAssistant({
     }
   }
   useEffect(() => {
-    if (!portrait || !background || !coverTitle.trim()) {
+    if (!portrait || (!background && !localCover) || !coverTitle.trim()) {
       setComposing(false);
       return;
     }
     let active = true;
     const url = URL.createObjectURL(portrait);
     setComposing(true);
-    createAdCover(url, background, coverTitle, coverSubtitle, coverStyle)
+    createAdCover(url, background || null, coverTitle, coverSubtitle, coverStyle)
       .then((next) => {
         if (active) setImage(next);
       })
@@ -176,15 +187,12 @@ export function AdAssistant({
       active = false;
       URL.revokeObjectURL(url);
     };
-  }, [portrait, background, coverTitle, coverSubtitle, coverStyle]);
+  }, [portrait, background, localCover, coverTitle, coverSubtitle, coverStyle]);
 
   async function createImage() {
     if (!draft || !portrait || !coverTitle.trim()) return;
     setBusy("image");
     setError("");
-    setImage("");
-    setPhoto("");
-    setBackground("");
     try {
       const result = await generate({
         action: "image",
@@ -192,6 +200,11 @@ export function AdAssistant({
         text: "",
         style: coverStyle,
       });
+      if (typeof result.image !== "string" || !result.image)
+        throw new Error("Фон недоступен. Можно собрать обложку в выбранном шаблоне.");
+      setLocalCover(false);
+      setImage("");
+      setPhoto("");
       setBackground(result.image);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось создать фон.");
@@ -232,79 +245,89 @@ export function AdAssistant({
             Создать ещё
           </button>
         </section>
-      ) : !draft ? (
-        <section className="ac-panel">
-          <div className="ac-top">
-            <div>
-              <h2>Создать объявление с ИИ</h2>
-              <p>
-                Опишите задачу или выберите прошлое объявление. ИИ предложит черновик на
-                согласование.
-              </p>
-            </div>
-          </div>
-          <div className="ac-switch">
+      ) : null}
+      {!saved && (
+        <section className="ac-panel" hidden={!!draft}>
+          <div className="ac-switch" aria-label="Способ создания объявления">
+            <button
+              className="aw-btn"
+              aria-pressed={mode === "guided"}
+              disabled={!!busy}
+              onClick={() => setMode("guided")}
+            >
+              Чат по брифу
+            </button>
             <button
               className="aw-btn"
               aria-pressed={mode === "request"}
+              disabled={!!busy}
               onClick={() => setMode("request")}
             >
-              Описать задачу
+              Описать задачу для ИИ
             </button>
             <button
               className="aw-btn"
               aria-pressed={mode === "template"}
+              disabled={!!busy}
               onClick={() => setMode("template")}
             >
               Взять прошлое объявление
             </button>
           </div>
-          {mode === "template" && (
-            <label>
-              Шаблон из объявлений
-              <AdsSelect
-                label="Шаблон из объявлений"
-                value={sourceId}
-                options={[
-                  { value: "", label: "Выберите объявление" },
-                  ...sources
-                    .filter((item) => item.text.trim())
-                    .map((item) => ({
-                      value: item.id,
-                      label: [item.city, item.title].filter(Boolean).join(" · "),
-                    })),
-                ]}
-                onChange={setSourceId}
-              />
-            </label>
+          <div hidden={mode !== "guided"}>
+            <AdBriefChat profile={profile} onPrepare={reviewDraft} />
+          </div>
+          {mode !== "guided" && (
+            <>
+              {mode === "template" && (
+                <label>
+                  Шаблон из объявлений
+                  <AdsSelect
+                    label="Шаблон из объявлений"
+                    value={sourceId}
+                    options={[
+                      { value: "", label: "Выберите объявление" },
+                      ...sources
+                        .filter((item) => item.text.trim())
+                        .map((item) => ({
+                          value: item.id,
+                          label: [item.city, item.title].filter(Boolean).join(" · "),
+                        })),
+                    ]}
+                    onChange={setSourceId}
+                  />
+                </label>
+              )}
+              <label>
+                {mode === "request" ? "Какое объявление нужно?" : "Что изменить в шаблоне?"}
+                <textarea
+                  maxLength={1600}
+                  rows={4}
+                  value={request}
+                  onChange={(e) => setRequest(e.target.value)}
+                  placeholder={
+                    mode === "request"
+                      ? "Например: подготовка к ОГЭ по русскому онлайн, 1 500 ₽, Казань и Самара"
+                      : "Например: сделать акцент на подготовке к ОГЭ. Можно оставить пустым."
+                  }
+                />
+              </label>
+              <button
+                className="aw-btn aw-primary"
+                disabled={!!busy || (mode === "template" ? !selected : !request.trim())}
+                onClick={prepare}
+              >
+                <Sparkles size={16} />
+                {busy === "draft" ? "Готовим черновик…" : "Подготовить объявление"}
+              </button>
+            </>
           )}
-          <label>
-            {mode === "request" ? "Какое объявление нужно?" : "Что изменить в шаблоне?"}
-            <textarea
-              maxLength={1600}
-              rows={4}
-              value={request}
-              onChange={(e) => setRequest(e.target.value)}
-              placeholder={
-                mode === "request"
-                  ? "Например: подготовка к ОГЭ по русскому онлайн, 1 500 ₽, Казань и Самара"
-                  : "Например: сделать акцент на подготовке к ОГЭ. Можно оставить пустым."
-              }
-            />
-          </label>
-          <button
-            className="aw-btn aw-primary"
-            disabled={!!busy || (mode === "template" ? !selected : !request.trim())}
-            onClick={prepare}
-          >
-            <Sparkles size={16} />
-            {busy === "draft" ? "Готовим черновик…" : "Подготовить объявление"}
-          </button>
           <button className="aw-text-button ac-batch-link" onClick={onBatch} disabled={!!busy}>
             Ручное создание и партии
           </button>
         </section>
-      ) : !approved ? (
+      )}
+      {!saved && draft && !approved && (
         <section className="ac-panel">
           <button
             className="aw-text-button"
@@ -313,7 +336,8 @@ export function AdAssistant({
               setError("");
             }}
           >
-            <ArrowLeft size={15} />К задаче
+            <ArrowLeft size={15} />
+            {mode === "guided" ? "К брифу" : "К задаче"}
           </button>
           <h2>Проверьте объявление</h2>
           {references.length > 0 && (
@@ -420,15 +444,18 @@ export function AdAssistant({
                 onChange={setPreviewCity}
               />
             )}
-            {preview.split(/\n\s*\n/).map((paragraph, index) =>
-              index === 0 ? (
-                <p key={index}>
-                  <strong>{paragraph}</strong>
-                </p>
-              ) : (
-                <p key={index}>{paragraph}</p>
-              ),
+            <p>
+              <strong>{previewTitle}</strong>
+            </p>
+            {cities[previewIndex] && (
+              <small>
+                {cities[previewIndex]}
+                {Number.isFinite(price) ? ` · ${price.toLocaleString("ru-RU")} ₽` : ""}
+              </small>
             )}
+            {preview.split(/\n\s*\n/).map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
             <small>
               Для вариантов фраз используйте {"{Напишите в чат|Расскажите о задаче в чате}"}.
             </small>
@@ -468,7 +495,8 @@ export function AdAssistant({
               setError("");
               setPhoto(availablePhotos[0] || "");
               setBackground("");
-              setCoverTitle(draft.title.slice(0, 50));
+              setLocalCover(false);
+              setCoverTitle((previewTitle || draft.title).slice(0, 50));
               setCoverSubtitle(
                 /онлайн|дистанцион/i.test(draft.title + " " + draft.text) ? "Занятия онлайн" : "",
               );
@@ -477,7 +505,8 @@ export function AdAssistant({
             Согласовать и перейти к картинкам
           </button>
         </section>
-      ) : (
+      )}
+      {!saved && draft && approved && (
         <section className="ac-panel">
           <button
             className="aw-text-button"
@@ -515,6 +544,7 @@ export function AdAssistant({
                     onClick={() => {
                       setImage("");
                       setBackground("");
+                      setLocalCover(false);
                       setPhoto(url);
                     }}
                   >
@@ -526,11 +556,36 @@ export function AdAssistant({
               <p>В выбранных объявлениях нет готовых изображений.</p>
             )}
           </div>
+          {mode === "guided" && materialPhotos.length > 0 && (
+            <div className="ac-advice">
+              <strong>Фото из материалов репетитора</strong>
+              <div className="ac-cover-options">
+                {materialPhotos.map(({ id, url, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="aw-btn"
+                    aria-label={label}
+                    aria-pressed={photo === url}
+                    disabled={!!busy}
+                    onClick={() => {
+                      setImage("");
+                      setBackground("");
+                      setLocalCover(false);
+                      setPhoto(url);
+                    }}
+                  >
+                    <img src={url} alt="" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="ac-advice">
             <strong>Создать новую обложку</strong>
             <p>
-              Загрузите отдельный портрет. Генератор создаст фон и оформит портрет вместе с
-              заголовком.
+              Загрузите портрет и выберите шаблон. Для обложки можно использовать фон шаблона или
+              запросить новый фон.
             </p>
             <label>
               Портрет преподавателя
@@ -545,36 +600,33 @@ export function AdAssistant({
                     setError("Выберите фото до 12 МБ.");
                     return;
                   }
+                  setImage("");
                   setPortrait(file);
                   setError("");
                 }}
               />
             </label>
-            <div className="ac-switch">
-              <button
-                className="aw-btn"
-                disabled={!!busy}
-                aria-pressed={coverStyle === "cream"}
-                onClick={() => {
-                  setCoverStyle("cream");
-                  setBackground("");
-                  setImage("");
-                }}
-              >
-                Кремовая
-              </button>
-              <button
-                className="aw-btn"
-                disabled={!!busy}
-                aria-pressed={coverStyle === "green"}
-                onClick={() => {
-                  setCoverStyle("green");
-                  setBackground("");
-                  setImage("");
-                }}
-              >
-                Тёмно-зелёная
-              </button>
+            <div className="ac-switch" aria-label="Шаблон обложки">
+              {(["cream", "green"] as const).map((style) => (
+                <button
+                  key={style}
+                  className="aw-btn"
+                  disabled={!!busy}
+                  aria-pressed={coverStyle === style}
+                  onClick={() => {
+                    if (coverStyle === style) return;
+                    setCoverStyle(style);
+                    setBackground("");
+                    setImage("");
+                  }}
+                >
+                  <span
+                    className={`ac-cover-swatch ac-cover-swatch--${style}`}
+                    aria-hidden="true"
+                  />
+                  {style === "cream" ? "Кремовая" : "Тёмно-зелёная"}
+                </button>
+              ))}
             </div>
             <label>
               Заголовок на обложке
@@ -598,13 +650,30 @@ export function AdAssistant({
                 }}
               />
             </label>
-            <button
-              className="aw-btn"
-              disabled={!!busy || !portrait || !coverTitle.trim()}
-              onClick={() => void createImage()}
-            >
-              {background ? "Сгенерировать другой фон" : "Сгенерировать обложку"}
-            </button>
+            <div className="ac-ai-row">
+              <button
+                className="aw-btn"
+                disabled={
+                  !!busy || composing || !portrait || !coverTitle.trim() || (localCover && !!image)
+                }
+                onClick={() => {
+                  setError("");
+                  setPhoto("");
+                  setImage("");
+                  setBackground("");
+                  setLocalCover(true);
+                }}
+              >
+                Собрать по шаблону
+              </button>
+              <button
+                className="aw-btn"
+                disabled={!!busy || composing || !portrait || !coverTitle.trim()}
+                onClick={() => void createImage()}
+              >
+                {background ? "Сгенерировать другой фон" : "Сгенерировать фон"}
+              </button>
+            </div>
           </div>
           <div className="ac-ai-row">
             {(busy || composing) && (

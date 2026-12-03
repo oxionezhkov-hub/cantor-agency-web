@@ -110,7 +110,6 @@ export function ingestPreviewLive() {
       adId: c.itemId || prior?.adId || null,
       city: prior?.city || "",
       createdAt: prior?.createdAt || new Date(c.lastAt).toISOString(),
-      mode: prior?.mode || "manual",
     });
     if (c.lastText) {
       const id = `${c.id}:${c.lastMessageId || `last-${c.lastAt}`}`;

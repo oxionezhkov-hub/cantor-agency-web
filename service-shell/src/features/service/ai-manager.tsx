@@ -5,6 +5,7 @@ import {
   MessagesSquare,
   CalendarDays,
   History,
+  CircleHelp,
   Plus,
   Trash2,
   ChevronDown,
@@ -24,23 +25,30 @@ import {
   type AiSettings,
 } from "./ai-manager-client";
 import "./ai-manager.css";
+import { AiQuestions, AiReplySetup, DiagnosticWindows, ProfileFacts } from "./ai-setup-panels.tsx";
+import { useAiSetup } from "./ai-setup-store.ts";
+import { getPreviewData } from "./preview-data.ts";
 import { AiBlockEditor, AiTestChat } from "./ai-manager-training";
-type Tab = "test" | "system" | "knowledge" | "scripts" | "slots" | "feedback";
+type Tab = (typeof tabs)[number]["id"];
 const tabs = [
+  { id: "setup", label: "Настройка", icon: SlidersHorizontal },
   { id: "test", label: "Тестовый чат", icon: FlaskConical },
   { id: "system", label: "Инструкции", icon: SlidersHorizontal },
   { id: "knowledge", label: "База знаний", icon: BookOpen },
   { id: "scripts", label: "Сценарии", icon: MessagesSquare },
-  { id: "slots", label: "Свободное время", icon: CalendarDays },
+  { id: "slots", label: "Календарь", icon: CalendarDays },
+  { id: "questions", label: "Вопросы", icon: CircleHelp },
   { id: "feedback", label: "Правки ответов", icon: History },
 ] as const;
 type Scenario = { title: string; when: string; text: string };
 export function AiManager() {
   const [value, setValue] = useState<AiSettings | null>(settings),
-    [tab, setTab] = useState<Tab>("test"),
+    [tab, setTab] = useState<Tab>(getPreviewData() ? "setup" : "test"),
     [error, setError] = useState(""),
     [expanded, setExpanded] = useState<number | null>(null);
   const { state } = useDemoCrm();
+  const { questions } = useAiSetup();
+  const pendingCount = questions.filter(({ answer }) => !answer).length;
   const [examples, setExamples] = useState(aiExamples);
   const [blocks, setBlocks] = useState(() =>
     settings
@@ -149,6 +157,7 @@ export function AiManager() {
           >
             <Icon size={16} />
             {label}
+            {id === "questions" && pendingCount > 0 ? <small>{pendingCount}</small> : null}
             {id === "feedback" && feedback.length + examples.length > 0 ? (
               <small>{feedback.length + examples.length}</small>
             ) : null}
@@ -161,11 +170,14 @@ export function AiManager() {
         aria-labelledby={`aim-tab-${tab}`}
         className="aim-panel"
       >
-        {!value && !error ? (
+        {!value && !error && !["setup", "slots", "questions"].includes(tab) ? (
           <div className="aim-loading" role="status">
             Загрузка настроек…
           </div>
         ) : null}
+        {tab === "setup" && <AiReplySetup onCalendar={() => setTab("slots")} onTest={openTest} />}
+        {tab === "questions" && <AiQuestions />}
+        {tab === "knowledge" && <ProfileFacts />}
         {value ? (
           <div hidden={tab !== "test"}>
             <AiTestChat active={tab === "test"} onRemember={() => setExamples(aiExamples)} />
@@ -183,7 +195,8 @@ export function AiManager() {
             onTest={openTest}
           />
         ) : null}
-        {value && tab === "slots" ? (
+        {tab === "slots" && getPreviewData() && <DiagnosticWindows />}
+        {value && tab === "slots" && !getPreviewData() ? (
           <div className="aim-editor-wrap">
             <textarea
               className="aim-editor"

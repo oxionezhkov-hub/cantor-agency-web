@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, RotateCcw, Send } from "lucide-react";
+import { AI_REVIEW_MARKER } from "./ai-setup-model.ts";
+import { queueAiQuestion, useAiSetup } from "./ai-setup-store.ts";
 import { generateAi, rememberAiExample, type AiBlock } from "./ai-manager-client";
 
 const prompts = ["Сколько стоит занятие?", "Готовите к ЕГЭ?", "Когда можно на диагностику?"];
 type Turn = { role: "user" | "assistant"; content: string };
 
 export function AiTestChat({ active, onRemember }: { active: boolean; onRemember: () => void }) {
+  const { mode } = useAiSetup();
+  const [reviewQuestion, setReviewQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [correction, setCorrection] = useState<string | null>(null);
@@ -31,8 +35,13 @@ export function AiTestChat({ active, onRemember }: { active: boolean; onRemember
     setPending(true);
     setError("");
     setNotice("");
+    setReviewQuestion("");
     try {
       const content = await generateAi(history, "");
+      if (content === AI_REVIEW_MARKER) {
+        setReviewQuestion(history.at(-1)?.content ?? "");
+        return;
+      }
       setTurns([...history, { role: "assistant", content }]);
       setPreviousAnswer(previous);
     } catch (e) {
@@ -59,7 +68,11 @@ export function AiTestChat({ active, onRemember }: { active: boolean; onRemember
   return (
     <div className="aim-test">
       <div className="aim-test-head">
-        <p>Пишите от лица клиента. Ответ появится только в этом чате.</p>
+        <p>
+          {mode === "ai_auto"
+            ? "Симуляция автоматического ответа. Результат появится только здесь."
+            : "Пишите от лица клиента. Ответ появится только в этом чате."}
+        </p>
         <button
           type="button"
           className="st-button"
@@ -69,6 +82,7 @@ export function AiTestChat({ active, onRemember }: { active: boolean; onRemember
             setPreviousAnswer("");
             setDraft("");
             setCorrection(null);
+            setReviewQuestion("");
             setError("");
             setNotice("");
             input.current?.focus();
@@ -102,6 +116,22 @@ export function AiTestChat({ active, onRemember }: { active: boolean; onRemember
               {prompt}
             </button>
           ))}
+        </div>
+      )}
+      {reviewQuestion && (
+        <div className="aim-test-actions">
+          <p>Для ответа нужно уточнение преподавателя.</p>
+          <button
+            type="button"
+            className="st-button"
+            onClick={() => {
+              queueAiQuestion(reviewQuestion);
+              setReviewQuestion("");
+              setNotice("Вопрос добавлен в очередь этой вкладки.");
+            }}
+          >
+            Добавить в очередь вопросов
+          </button>
         </div>
       )}
       {answered && !pending && correction === null ? (

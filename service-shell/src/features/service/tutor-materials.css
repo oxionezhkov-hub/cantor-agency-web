@@ -1,0 +1,154 @@
+.tutor-materials {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tutor-materials h2,
+.tutor-materials h3,
+.tutor-materials p {
+  margin: 0;
+}
+
+.tutor-materials h2 {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.tm-note,
+.tm-error {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.tm-error,
+.tm-delete {
+  color: var(--color-red);
+}
+
+.tm-section {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.tm-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.tm-header h3,
+.tm-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tm-header h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tm-header h3 svg {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.tm-upload,
+.tm-action {
+  position: relative;
+  padding: 6px 9px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-surface);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tm-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.tm-upload:focus-within,
+.tm-action:focus-visible,
+.tm-file-link:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+.tm-upload[data-disabled="true"],
+.tm-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.tm-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tm-file {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-bg);
+}
+
+.tm-file-link {
+  display: grid;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.tm-file-link span {
+  overflow: hidden;
+  padding: 7px;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tm-preview,
+.tm-file-icon {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 90px;
+  border-radius: 8px 8px 0 0;
+  color: var(--color-muted);
+  object-fit: contain;
+}
+
+.tm-delete-icon {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  padding: 5px;
+}
+
+.tm-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px;
+}

@@ -1,3 +1,17 @@
+import { answerContext } from "./ai-setup-model.ts";
+import { readAiSetup } from "./ai-setup-store.ts";
+import { readDemoCrm } from "./demo-crm-store.ts";
+import { freeWindows } from "./lead-workflow.ts";
+import { getPreviewData } from "./preview-data.ts";
+import { TUTOR_PROFILE_FIELDS, type TutorProfile } from "./tutor-profile-model.ts";
+import { readTutorProfile } from "./tutor-profile-store.ts";
+
+export function tutorFacts(profile: TutorProfile) {
+  return TUTOR_PROFILE_FIELDS.flatMap(({ key, label }) =>
+    profile[key].trim() ? [{ key, label, value: profile[key].trim() }] : [],
+  );
+}
+
 export type AiSettings = {
   selfCheck?: boolean;
   model: string;
@@ -42,10 +56,31 @@ export async function generateAi(messages: { role: string; content: string }[], 
     examples.push(example);
   }
   const context = [...examples, feedback].filter(Boolean).join("\n").slice(0, 6000);
+  const setup = readAiSetup();
+  const live = Boolean(getPreviewData());
+  const slots = live
+    ? freeWindows(readDemoCrm(), setup.windows, Date.now())
+        .map(
+          ({ startsAt }) =>
+            new Date(startsAt).toLocaleString("ru-RU", {
+              timeZone: "Europe/Moscow",
+              dateStyle: "long",
+              timeStyle: "short",
+            }) + " МСК · 30 минут",
+        )
+        .join("\n") || "Свободные окна не указаны. Уточните время у преподавателя."
+    : s.slots;
   const r = await fetch("/api/demo/ai-manager", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ settings: s, messages: messages.slice(-60), feedback: context }),
+    body: JSON.stringify({
+      settings: { ...s, slots },
+      messages: messages.slice(-60),
+      feedback: context,
+      tutorProfile: JSON.stringify(tutorFacts(readTutorProfile())),
+      approvedAnswers: answerContext(setup.questions),
+      reviewOnUnknown: live,
+    }),
   });
   const data = await r.json();
   if (!r.ok) throw Error(data.error || "Не удалось подготовить ответ");

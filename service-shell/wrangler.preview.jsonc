@@ -19,8 +19,8 @@
     { "binding": "DEMO_DASHBOARD", "id": "b0921ad0182347b091c7fe4947d91cba" },
     { "binding": "DEMO_DATA", "id": "258d0f7d3559467585fdef71f0d83cc3" },
   ],
-  // DEMO_PASSWORD_SHA256 is the SHA-256 digest of the agency password, set as
-  // an encrypted Worker secret. No password or Avito credential belongs here.
-  // Bindings are used only by the fixed-account GET projection in dobrynina-source.mjs.
+  // Keep the existing DEMO_PASSWORD_SHA256 binding on deployment. Its value
+  // and all preview secrets are managed outside Git.
+  // Workspace writes use only tutor-profile:* and tutor-material:* keys in DEMO_DATA.
   "observability": { "enabled": true, "traces": { "enabled": true } },
 }

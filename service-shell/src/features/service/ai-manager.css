@@ -449,3 +449,129 @@
   margin: 8px 0 0;
   white-space: pre-wrap;
 }
+
+.aim-setup,
+.aim-profile-facts {
+  display: grid;
+  gap: 12px;
+}
+.aim-setup p,
+.aim-profile-facts p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.aim-mode-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.aim-mode-list legend {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.aim-mode,
+.aim-profile-facts,
+.aim-question {
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  background: var(--color-surface);
+  padding: 12px;
+}
+.aim-mode {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.aim-mode:has(input:checked) {
+  border-color: var(--color-ink);
+}
+.aim-mode input {
+  margin-top: 4px;
+  accent-color: var(--color-ink);
+  flex-shrink: 0;
+}
+.aim-mode small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-muted);
+}
+.aim-setup-actions,
+.aim-setup-heading,
+.aim-window-form,
+.aim-question-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.aim-window-form,
+.aim-question-add {
+  align-items: end;
+}
+.aim-setup-heading {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.aim-setup-heading span {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.aim-setup-list {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.aim-setup-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  gap: 10px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--color-line);
+}
+.aim-question,
+.aim-question form,
+.aim-question label,
+.aim-question-add label {
+  display: grid;
+  gap: 8px;
+}
+.aim-question textarea,
+.aim-question-add input {
+  min-height: 38px;
+  padding: 7px;
+  border-radius: 7px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+.aim-question textarea {
+  min-height: 72px;
+}
+.aim-setup details .aim-question {
+  margin-top: 8px;
+}
+.aim-profile-facts dl {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.aim-profile-facts dt {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.aim-profile-facts dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.aim-profile-facts {
+  margin-bottom: 12px;
+}

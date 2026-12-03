@@ -12,4 +12,4 @@ writeFileSync("dist/client/robots.txt", "User-agent: *\nDisallow: /\n");
 writeFileSync("dist/client/__grok/manifest.webmanifest", JSON.stringify({ name: "Cantor · превью сервиса", short_name: "Cantor", start_url: "/", display: "standalone", theme_color: "#F4F3F0", background_color: "#F4F3F0", icons: [{ src: "/__grok/icon-180.png", sizes: "180x180", type: "image/png" }] }));
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-writeFileSync("dist/client/__preview.json", JSON.stringify({ revision, builtAt: new Date().toISOString(), mode: "read-only", productionApi: false, demoSource: "authenticated-kv-read" }));
+writeFileSync("dist/client/__preview.json", JSON.stringify({ revision, builtAt: new Date().toISOString(), mode: "read-only", productionApi: false, demoSource: "authenticated-kv-read", tutorMaterials: "authenticated-kv", tutorProfile: "authenticated-kv" }));

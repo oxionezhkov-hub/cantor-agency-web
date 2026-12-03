@@ -1,0 +1,104 @@
+.tutor-profile .tutor-profile-title {
+  color: var(--color-ink);
+  font-size: 19px;
+  font-weight: 650;
+  margin: 0 0 16px;
+}
+.tutor-profile-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.tutor-profile-fields label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.tutor-profile-wide {
+  grid-column: 1 / -1;
+}
+.tutor-profile-fields textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 65px;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 400;
+  box-sizing: border-box;
+}
+.tutor-profile-fields textarea:focus-visible,
+.tutor-profile-import-intro:focus-within .tutor-profile-upload {
+  outline: 2px solid var(--color-muted);
+  outline-offset: 2px;
+}
+.tutor-profile-import,
+.tutor-profile-save {
+  margin-top: 16px;
+}
+.tutor-profile-import-intro,
+.tutor-profile-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.tutor-profile-upload {
+  cursor: pointer;
+}
+.tutor-profile-import input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.tutor-profile small,
+.tutor-profile-review dt {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.tutor-profile-review {
+  margin-top: 10px;
+  border: 1px solid var(--color-line);
+  padding: 12px;
+  border-radius: 9px;
+}
+.tutor-profile-review h3 {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 0;
+}
+.tutor-profile-review dl {
+  margin: 10px 0;
+  display: grid;
+  gap: 8px;
+}
+.tutor-profile-review dd {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.tutor-profile-error,
+.tutor-profile-notice {
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+.tutor-profile-error {
+  color: var(--color-red);
+}
+.tutor-profile-save {
+  justify-content: space-between;
+  border-top: 1px solid var(--color-line);
+  padding-top: 12px;
+}
+@media (max-width: 600px) {
+  .tutor-profile-fields {
+    grid-template-columns: 1fr;
+  }
+}
