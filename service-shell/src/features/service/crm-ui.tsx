@@ -567,7 +567,15 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
               Date.now(),
             ),
       );
-      setNotice(editing ? "Встреча перенесена. Старое окно освобождено." : "Запись сохранена.");
+      setNotice(
+        livePreview
+          ? editing
+            ? "Встреча перенесена в текущей вкладке."
+            : "Запись добавлена в текущей вкладке."
+          : editing
+            ? "Встреча перенесена. Старое окно освобождено."
+            : "Запись сохранена.",
+      );
       setEditing(null);
       request.current = null;
     } catch (e) {

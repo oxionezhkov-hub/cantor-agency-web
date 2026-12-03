@@ -166,7 +166,7 @@ try {
     await p.getByRole("button", { name: "Календарь диагностик" }).click();
     await p.getByRole("textbox", { name: "Дата свободного окна" }).fill("05.12.2030");
     await p.getByRole("button", { name: "Добавить окно" }).click();
-    await p.getByRole("button", { name: "Окно · 30 минут, МСК" }).click();
+    await p.getByRole("combobox", { name: "Окно · 30 минут, МСК" }).click();
     await p.getByRole("option", { name: /5 декабря.*10:00/ }).click();
     await p.getByRole("button", { name: "Записать на диагностику" }).click();
     await p
