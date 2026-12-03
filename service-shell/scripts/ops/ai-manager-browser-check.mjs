@@ -64,7 +64,10 @@ try {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          text: "Здравствуйте! Давайте обсудим подготовку на диагностике. Когда Вам удобно?",
+          text:
+            r.request().postDataJSON().messages.at(-1)?.content === "Работаете по субботам?"
+              ? "[[NEEDS_TUTOR]]"
+              : "Здравствуйте! Давайте обсудим подготовку на диагностике. Когда Вам удобно?",
         }),
       });
     });
@@ -72,7 +75,22 @@ try {
       errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     await p.goto(base + "/?section=chats&view=ai", { waitUntil: "networkidle" });
+    await p.getByRole("radio", { name: /Ручной/ }).waitFor();
+    assert.equal(await p.getByRole("radio", { name: /Ручной/ }).isChecked(), true);
+    await p.getByRole("radio", { name: /Автоматический/ }).check();
+    await p.getByRole("button", { name: "Календарь диагностик" }).click();
+    await p.getByRole("textbox", { name: "Дата свободного окна" }).fill("03.12.2030");
+    await p.getByRole("button", { name: "Добавить окно" }).click();
+    await p.getByText("Окно сохранено в текущей вкладке.").waitFor();
+    await p.getByRole("button", { name: /Изменить окно/ }).click();
+    await p.getByRole("textbox", { name: "Дата свободного окна" }).fill("04.12.2030");
+    await p.getByRole("button", { name: "Сохранить окно" }).click();
+    await p.getByText(/4 декабря.*Свободно/).waitFor();
     await p.locator(".ai-manager").getByRole("tab", { name: "База знаний", exact: true }).click();
+    await p
+      .getByRole("region", { name: "Данные профиля преподавателя" })
+      .getByText("Предмет", { exact: true })
+      .waitFor();
     await p.getByRole("button", { name: /О преподавателе/ }).click();
     await p.getByRole("textbox", { name: "О преподавателе" }).fill("Проверенная база");
     await p.getByRole("button", { name: "Проверить в чате" }).click();
@@ -86,6 +104,8 @@ try {
     await p.getByRole("button", { name: "Проверить ещё раз" }).click();
     await p.getByRole("button", { name: "Исправить и запомнить" }).waitFor();
     assert.deepEqual(requests[1].messages, requests[0].messages);
+    assert.match(requests[0].settings.slots, /4 декабря 2030.*10:00.*МСК/);
+    assert.match(requests[0].tutorProfile, /Предмет/);
     assert.match(requests[1].feedback, /Обсудим условия/);
     assert.equal(requests[1].settings.knowledge, "Проверенная база\nС кем работает: 5–11 классы");
     await p.getByRole("textbox", { name: "Напишите как клиент" }).fill("Как записаться?");
@@ -141,6 +161,42 @@ try {
     assert.equal(requests.length, 4);
     assert.equal(requests[3].feedback, "");
     assert.deepEqual(errors, []);
+    await p.goto(base + "/?section=chats&view=ai");
+    await p.getByRole("radio", { name: /Автоматический/ }).check();
+    await p.getByRole("button", { name: "Календарь диагностик" }).click();
+    await p.getByRole("textbox", { name: "Дата свободного окна" }).fill("05.12.2030");
+    await p.getByRole("button", { name: "Добавить окно" }).click();
+    await p.getByRole("button", { name: "Окно · 30 минут, МСК" }).click();
+    await p.getByRole("option", { name: /5 декабря.*10:00/ }).click();
+    await p.getByRole("button", { name: "Записать на диагностику" }).click();
+    await p
+      .getByText(/5 декабря.*Занято/)
+      .first()
+      .waitFor();
+    await p.getByRole("tab", { name: "Тестовый чат" }).click();
+    await p.getByText(/Симуляция автоматического ответа/).waitFor();
+    await p.getByRole("textbox", { name: "Напишите как клиент" }).fill("Работаете по субботам?");
+    await p.getByRole("button", { name: "Отправить тестовое сообщение" }).click();
+    await p.getByRole("button", { name: "Добавить в очередь вопросов" }).click();
+    await p.getByRole("tab", { name: /Вопросы/ }).click();
+    await p
+      .getByRole("tabpanel", { name: /Вопросы/ })
+      .locator("strong")
+      .filter({ hasText: "Работаете по субботам?" })
+      .waitFor();
+    await p
+      .getByRole("textbox", { name: "Ответ для похожих вопросов" })
+      .fill("По субботам только по договорённости.");
+    await p.getByRole("button", { name: "Сохранить ответ" }).click();
+    await p.getByText(/Согласованные ответы · 1/).waitFor();
+    await p.getByRole("tab", { name: "Тестовый чат" }).click();
+    await p
+      .getByRole("textbox", { name: "Напишите как клиент" })
+      .fill("А в субботу возможны занятия?");
+    await p.getByRole("button", { name: "Отправить тестовое сообщение" }).click();
+    await p.getByRole("button", { name: "Исправить и запомнить" }).waitFor();
+    assert.match(requests.at(-1).approvedAnswers, /По субботам только по договорённости/);
+    assert.match(requests.at(-1).settings.slots, /Свободные окна не указаны/);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     console.log(
       JSON.stringify({ width, settings: true, generation: true, sendBlocked: true, errors: 0 }),
