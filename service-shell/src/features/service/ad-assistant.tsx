@@ -1,3 +1,4 @@
+import { campaignSuggestionUrl } from "./preview-data";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ImagePlus, Sparkles } from "lucide-react";
 import { AdBriefChat } from "./ad-brief-chat";
@@ -15,7 +16,7 @@ type Draft = Omit<CampaignDraft, "city" | "price"> & { cities: string; price: st
 const words = (value: string) => value.toLocaleLowerCase("ru").match(/[\p{L}\d]{3,}/gu) ?? [];
 
 async function generate(input: object) {
-  const response = await fetch("/api/demo/campaign/suggest", {
+  const response = await fetch(campaignSuggestionUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
@@ -307,7 +308,7 @@ export function AdAssistant({
                   onChange={(e) => setRequest(e.target.value)}
                   placeholder={
                     mode === "request"
-                      ? "Например: подготовка к ОГЭ по русскому онлайн, 1 500 ₽, Казань и Самара"
+                      ? "Например: онлайн-занятия для школьников, 1 500 ₽, Казань и Самара"
                       : "Например: сделать акцент на подготовке к ОГЭ. Можно оставить пустым."
                   }
                 />

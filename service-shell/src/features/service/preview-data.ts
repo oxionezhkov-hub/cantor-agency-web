@@ -1,5 +1,4 @@
 import type { TutorProfile } from "./tutor-profile-model.ts";
-
 export type PreviewDaily = {
   date: string;
   budget: number;
@@ -63,12 +62,39 @@ export type PreviewChat = {
   avatarUrl?: string;
 };
 export type PreviewMessage = { id: string; at: number; author: string; type: string; text: string };
+export type CabinetImportStatus = {
+  status: "queued" | "running" | "ready" | "partial" | "failed";
+  phase?: string;
+  error?: string | null;
+  observed?: Record<string, string>;
+  unavailable?: Record<string, string>;
+  coverage?: Record<string, { complete: boolean; pages?: number }>;
+  autoAt?: number | null;
+};
 export type PreviewSnapshot = {
+  importStatus?: CabinetImportStatus;
+  tutorProfile?: { fields: TutorProfile; editable?: boolean };
+  adMetrics?: {
+    from: string;
+    to: string;
+    items: {
+      adId: string;
+      shows: number | null;
+      views: number | null;
+      contacts: number | null;
+      spendRub: number | null;
+    }[];
+  };
+  mediaCoverage?: { source: "historical" | "unavailable"; observedAt?: string };
+  profileFacts?: {
+    confirmed: { displayName: string; profileUrl: string } | null;
+    suggestions: string[];
+  };
+  workspaceId?: string;
   live?: Record<string, LiveMeta>;
   liveMoney?: LiveMoney;
   tutor: string;
   tutorAvatarUrl?: string;
-  tutorProfile?: { editable: boolean; fields?: TutorProfile };
   subject: string;
   readAt: string;
   catalogAt: number | null;
@@ -88,7 +114,7 @@ export type PreviewSnapshot = {
     enabled: boolean;
     xmlUrl: string | null;
     builtAt: string | null;
-    adCount: number;
+    adCount: number | null;
     problems: { row?: number; id?: string; msg: string }[];
     report?: { status?: string; finishedAt?: string; published?: number; errors?: number };
     schedule?: string;
@@ -111,11 +137,14 @@ export function setPreviewData(data: PreviewSnapshot, credential: string) {
   password = credential;
 }
 export async function readPreviewChat(id: string, signal?: AbortSignal): Promise<PreviewMessage[]> {
-  const response = await fetch(`/api/demo/chat?id=${encodeURIComponent(id)}`, {
-    headers: { "x-demo-password": password },
-    cache: "no-store",
-    signal,
-  });
+  const response = await fetch(
+    `/api/${snapshot?.workspaceId ? "cabinet" : "demo"}/chat?id=${encodeURIComponent(id)}`,
+    {
+      headers: { "x-demo-password": password },
+      cache: "no-store",
+      signal,
+    },
+  );
   if (!response.ok) throw new Error("Не удалось загрузить переписку");
   const data = await response.json();
   return data.messages;
@@ -166,14 +195,27 @@ export function previewPeriod(from: string, to: string): PreviewPeriod | undefin
   return { from, to, items: [...byAd].map(([adId, total]) => ({ adId, ...total })) };
 }
 export function previewAdTotals(id: string) {
+  if (snapshot?.workspaceId) {
+    const item = snapshot.adMetrics?.items.find((row) => row.adId === id);
+    return {
+      shows: item?.shows ?? NaN,
+      views: item?.views ?? NaN,
+      contacts: item?.contacts ?? NaN,
+      spendRub: item?.spendRub ?? NaN,
+    };
+  }
   const period = snapshot?.defaultPeriod || { from: "2026-11-01", to: "2026-11-17" };
   const report = previewPeriod(period.from, period.to);
   return report
     ? report.items.find((r) => r.adId === id) || { shows: 0, views: 0, contacts: 0, spendRub: 0 }
     : { shows: NaN, views: NaN, contacts: NaN, spendRub: NaN };
 }
+export const campaignSuggestionUrl = () =>
+  snapshot?.workspaceId ? "/api/cabinet/campaign/suggest" : "/api/demo/campaign/suggest";
 export const previewImageUrl = (adId: string, index: number) =>
-  `/api/demo/image?adId=${encodeURIComponent(adId)}&index=${index}`;
+  snapshot?.workspaceId
+    ? snapshot.ads.find((ad) => ad.id === adId)?.photos?.[index] || ""
+    : `/api/demo/image?adId=${encodeURIComponent(adId)}&index=${index}`;
 
 export const PREVIEW_EVENT = "cantor-preview-live";
 export type LiveMeta = {
@@ -327,6 +369,14 @@ export async function refreshLivePreview(signal?: AbortSignal) {
   }
 }
 export async function readLiveMessages(id: string, offset = 0, signal?: AbortSignal) {
+  if (snapshot?.workspaceId) {
+    const messages = await readPreviewChat(id, signal);
+    return {
+      messages,
+      observedAt: snapshot.readAt,
+      coverage: { complete: false, nextOffset: null, truncated: false },
+    };
+  }
   const response = await fetch(
     `/api/demo/live?section=messages&id=${encodeURIComponent(id)}&offset=${offset}`,
     {

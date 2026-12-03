@@ -98,8 +98,11 @@ const initial: State = {
     photos: getPreviewData()
       ? getPreviewData()!
           .ads.find((item) => item.id === a.id)
-          ?.photos?.map((_, p) => `/api/demo/image?adId=${encodeURIComponent(a.id)}&index=${p}`) ||
-        []
+          ?.photos?.map((photo, p) =>
+            getPreviewData()?.workspaceId
+              ? photo
+              : `/api/demo/image?adId=${encodeURIComponent(a.id)}&index=${p}`,
+          ) || []
       : [],
     shows: a.shows,
     views: a.views,
@@ -125,7 +128,16 @@ const initial: State = {
   history: [],
 };
 function load(): State {
-  if (getPreviewData()) return initial;
+  const preview = getPreviewData();
+  if (preview?.workspaceId) {
+    return {
+      items: preview.ads.map((ad) => liveListingFields(ad, previewAdTotals(ad.id))),
+      sheet: preview.feed?.sheetUrl ?? "",
+      tab: preview.feed?.tabs?.[0] ?? "Авито_выгрузка",
+      history: [],
+    };
+  }
+  if (preview) return initial;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "null");
     return s?.items && Array.isArray(s.history) ? s : initial;
@@ -224,7 +236,10 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
         const previous = new Map(current.items.map((item) => [item.id, item]));
         const present = new Set(p.ads.map((item) => item.id));
         const items: Listing[] = p.ads.map((a) => ({
-          ...liveListingFields(a, knownIds.has(a.id) ? previewAdTotals(a.id) : null),
+          ...liveListingFields(
+            a,
+            knownIds.has(a.id) || p.workspaceId ? previewAdTotals(a.id) : null,
+          ),
           ...localChanges.current.get(a.id),
         }));
         for (const [id] of localChanges.current) {
@@ -1213,6 +1228,13 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               </div>
             )}
           </div>
+          {getPreviewData()?.workspaceId && (
+            <p className="aw-metrics-period">
+              {getPreviewData()?.adMetrics
+                ? `Статистика Авито: ${getPreviewData()!.adMetrics!.from} — ${getPreviewData()!.adMetrics!.to} · МСК. Прочерк означает, что Авито не вернуло показатель.`
+                : "Статистика объявлений ещё не получена."}
+            </p>
+          )}
           <div className="aw-table-wrap">
             <table
               className="aw-table"
@@ -1265,7 +1287,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               </thead>
               <tbody>
                 {visible.map((a, i) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} data-comment-anchor={`ad-${a.id}`}>
                     <td>
                       <input
                         type="checkbox"
@@ -1459,7 +1481,41 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           </div>
         </div>
       )}
-      {tab === "feeds" && (
+      {tab === "feeds" && getPreviewData()?.workspaceId && (
+        <section className="aw-panel">
+          <div className="aw-panel-heading">
+            <h3>Таблица автозагрузки</h3>
+          </div>
+          {getPreviewData()?.feed ? (
+            <>
+              <a
+                className="aw-btn"
+                href={getPreviewData()?.feed?.sheetUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <FileSpreadsheet size={15} /> Открыть Google Таблицу
+              </a>
+              <p>{getPreviewData()?.feed?.tabs.join(", ") || "Вкладки не указаны"}</p>
+              {getPreviewData()?.feed?.builtAt && (
+                <p>
+                  Последняя сборка{" "}
+                  {new Date(getPreviewData()!.feed!.builtAt!).toLocaleString("ru-RU", {
+                    timeZone: "Europe/Moscow",
+                  })}{" "}
+                  МСК
+                </p>
+              )}
+              {getPreviewData()?.feed?.adCount != null && (
+                <p>Объявлений в сохранённой сборке: {getPreviewData()!.feed!.adCount}</p>
+              )}
+            </>
+          ) : (
+            <p>Связь с таблицей ещё не подтверждена.</p>
+          )}
+        </section>
+      )}
+      {tab === "feeds" && !getPreviewData()?.workspaceId && (
         <div className={`aw-feed-layout ${sheetSaved ? "" : "first-step"}`}>
           <div className="aw-panel">
             <div className="aw-panel-heading">
@@ -1693,7 +1749,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               </thead>
               <tbody>
                 {state.items.map((a) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} data-comment-anchor={`ad-${a.id}`}>
                     <td>
                       <button
                         className="aw-link"
@@ -1762,7 +1818,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           </div>
         </>
       )}
-      {tab === "feeds" && (
+      {tab === "feeds" && !getPreviewData()?.workspaceId && (
         <div className="aw-feed-history">
           <h2>История</h2>
           <div className="aw-history-list">

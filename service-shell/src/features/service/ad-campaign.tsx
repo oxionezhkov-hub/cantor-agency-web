@@ -1,3 +1,4 @@
+import { campaignSuggestionUrl } from "./preview-data";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Plus, Sparkles, X } from "lucide-react";
 import { AdsSelect } from "./ads-controls";
@@ -90,7 +91,7 @@ export function AdCampaign({
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch("/api/demo/campaign/suggest", {
+      const response = await fetch(campaignSuggestionUrl(), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ facts, title, text, count: Number(count) }),

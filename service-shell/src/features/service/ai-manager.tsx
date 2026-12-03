@@ -1,7 +1,9 @@
+import { getPreviewData } from "./preview-data.ts";
 import { useEffect, useState } from "react";
 import {
   BookOpen,
   SlidersHorizontal,
+  ListChecks,
   MessagesSquare,
   CalendarDays,
   History,
@@ -15,25 +17,27 @@ import {
 import { ServiceSelect } from "./service-controls";
 import { useDemoCrm } from "./demo-crm-store";
 import {
-  settings,
+  readAiSettings,
+  readHistoricalAiSettings,
   splitAiBlocks,
-  aiExamples,
+  readAiExamples,
   removeAiExample,
   modelOptions,
   loadAiSettings,
+  retryAiSettings,
+  useAiSaveStatus,
   updateAiSettings,
   type AiSettings,
 } from "./ai-manager-client";
 import "./ai-manager.css";
 import { AiQuestions, AiReplySetup, DiagnosticWindows, ProfileFacts } from "./ai-setup-panels.tsx";
 import { useAiSetup } from "./ai-setup-store.ts";
-import { getPreviewData } from "./preview-data.ts";
 import { AiBlockEditor, AiTestChat } from "./ai-manager-training";
 type Tab = (typeof tabs)[number]["id"];
 const tabs = [
-  { id: "setup", label: "Настройка", icon: SlidersHorizontal },
+  { id: "setup", label: "Настройки", icon: SlidersHorizontal },
   { id: "test", label: "Тестовый чат", icon: FlaskConical },
-  { id: "system", label: "Инструкции", icon: SlidersHorizontal },
+  { id: "system", label: "Инструкции", icon: ListChecks },
   { id: "knowledge", label: "База знаний", icon: BookOpen },
   { id: "scripts", label: "Сценарии", icon: MessagesSquare },
   { id: "slots", label: "Календарь", icon: CalendarDays },
@@ -42,14 +46,13 @@ const tabs = [
 ] as const;
 type Scenario = { title: string; when: string; text: string };
 export function AiManager() {
-  const [value, setValue] = useState<AiSettings | null>(settings),
-    [tab, setTab] = useState<Tab>(getPreviewData() ? "setup" : "test"),
+  const settings = readAiSettings();
+  const [value, setValue] = useState<AiSettings | undefined>(settings),
+    [tab, setTab] = useState<Tab>("setup"),
     [error, setError] = useState(""),
     [expanded, setExpanded] = useState<number | null>(null);
   const { state } = useDemoCrm();
-  const { questions } = useAiSetup();
-  const pendingCount = questions.filter(({ answer }) => !answer).length;
-  const [examples, setExamples] = useState(aiExamples);
+  const [examples, setExamples] = useState(readAiExamples);
   const [blocks, setBlocks] = useState(() =>
     settings
       ? {
@@ -59,6 +62,12 @@ export function AiManager() {
       : null,
   );
   const [openBlock, setOpenBlock] = useState({ system: -1, knowledge: -1 });
+  const source = getPreviewData();
+  const managed = Boolean(source?.workspaceId);
+  const historical = readHistoricalAiSettings();
+  const saveStatus = useAiSaveStatus();
+  const { questions } = useAiSetup();
+  const pendingQuestions = questions.filter(({ answer }) => !answer).length;
   function openTest() {
     setTab("test");
     document
@@ -90,7 +99,7 @@ export function AiManager() {
   function update(patch: Partial<AiSettings>) {
     if (!value) return;
     const next = { ...value, ...patch };
-    updateAiSettings(next);
+    updateAiSettings(patch);
     setValue(next);
   }
   let rows: Scenario[] = [];
@@ -107,29 +116,6 @@ export function AiManager() {
   const feedback = [...(state.feedback ?? [])].reverse();
   return (
     <section className="ai-manager" aria-label="ИИ-менеджер">
-      <div className="aim-toolbar">
-        <div className="aim-model">
-          <ServiceSelect
-            label="Модель ответа"
-            value={value?.model || modelOptions[0].value}
-            onChange={(model) => update({ model })}
-            options={modelOptions}
-          />
-        </div>
-        <button
-          type="button"
-          className="aim-check"
-          role="switch"
-          aria-label="Проверять ответ перед согласованием"
-          aria-checked={Boolean(value?.selfCheck)}
-          disabled={!value}
-          onClick={() => update({ selfCheck: !value?.selfCheck })}
-        >
-          <ShieldCheck size={16} />
-          <span>Самопроверка</span>
-          <i />
-        </button>
-      </div>
       <div className="aim-tabs" role="tablist" aria-label="Настройки менеджера">
         {tabs.map(({ id, label, icon: Icon }) => (
           <button
@@ -157,7 +143,7 @@ export function AiManager() {
           >
             <Icon size={16} />
             {label}
-            {id === "questions" && pendingCount > 0 ? <small>{pendingCount}</small> : null}
+            {id === "questions" && pendingQuestions > 0 ? <small>{pendingQuestions}</small> : null}
             {id === "feedback" && feedback.length + examples.length > 0 ? (
               <small>{feedback.length + examples.length}</small>
             ) : null}
@@ -170,17 +156,73 @@ export function AiManager() {
         aria-labelledby={`aim-tab-${tab}`}
         className="aim-panel"
       >
-        {!value && !error && !["setup", "slots", "questions"].includes(tab) ? (
+        {!value && !error ? (
           <div className="aim-loading" role="status">
             Загрузка настроек…
           </div>
         ) : null}
-        {tab === "setup" && <AiReplySetup onCalendar={() => setTab("slots")} onTest={openTest} />}
-        {tab === "questions" && <AiQuestions />}
-        {tab === "knowledge" && <ProfileFacts />}
+        {tab === "setup" ? (
+          <div className="aim-response-settings">
+            <div className="aim-model">
+              <span>Модель ответа</span>
+              <ServiceSelect
+                label="Модель ответа"
+                value={value?.model || modelOptions[0].value}
+                disabled={!value}
+                onChange={(model) => update({ model })}
+                options={modelOptions}
+              />
+            </div>
+            <button
+              type="button"
+              className="aim-check"
+              role="switch"
+              aria-label="Проверять ответ перед согласованием"
+              aria-checked={Boolean(value?.selfCheck)}
+              disabled={!value}
+              onClick={() => update({ selfCheck: !value?.selfCheck })}
+            >
+              <ShieldCheck size={16} />
+              <span>Самопроверка</span>
+              <i />
+            </button>
+          </div>
+        ) : null}
+        {tab === "setup" && <AiReplySetup onTest={openTest} />}
+        {managed && (saveStatus === "pending" || saveStatus === "error") && (
+          <div className="aim-save-status">
+            {saveStatus === "pending" ? (
+              <span role="status">Сохраняем…</span>
+            ) : (
+              <>
+                <span role="alert">Изменения пока не сохранены.</span>
+                <button type="button" className="st-button" onClick={retryAiSettings}>
+                  Повторить
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {managed && tab === "knowledge" && (
+          <>
+            <ProfileFacts />
+            {historical?.knowledge && (
+              <details className="aim-profile-facts">
+                <summary>Ранее сохранённая база ИИ этого кабинета</summary>
+                <div className="aim-archive-text">{historical.knowledge}</div>
+              </details>
+            )}
+            {value?.source === "verified-history" && (
+              <p className="aim-source-note">
+                Исходная база знаний — из настроек ИИ этого кабинета.
+              </p>
+            )}
+          </>
+        )}
+        {value && tab === "questions" && <AiQuestions />}
         {value ? (
           <div hidden={tab !== "test"}>
-            <AiTestChat active={tab === "test"} onRemember={() => setExamples(aiExamples)} />
+            <AiTestChat active={tab === "test"} onRemember={() => setExamples(readAiExamples())} />
           </div>
         ) : null}
         {value && blocks && (tab === "system" || tab === "knowledge") ? (
@@ -195,8 +237,8 @@ export function AiManager() {
             onTest={openTest}
           />
         ) : null}
-        {tab === "slots" && getPreviewData() && <DiagnosticWindows />}
-        {value && tab === "slots" && !getPreviewData() ? (
+        {value && tab === "slots" && managed && <DiagnosticWindows />}
+        {value && tab === "slots" && !managed ? (
           <div className="aim-editor-wrap">
             <textarea
               className="aim-editor"
@@ -208,6 +250,29 @@ export function AiManager() {
             />
           </div>
         ) : null}
+        {value && tab === "scripts" && historical?.scripts && (
+          <details className="aim-profile-facts">
+            <summary>Ранее сохранённые сценарии ИИ этого кабинета</summary>
+            <ul>
+              {(JSON.parse(historical.scripts) as Scenario[]).map((scenario, index) => (
+                <li key={index}>
+                  <strong>{scenario.title}</strong>
+                  <p>{scenario.when}</p>
+                  <p>{scenario.text}</p>
+                </li>
+              ))}
+            </ul>
+            {rows.length === 0 && (
+              <button
+                type="button"
+                className="st-button"
+                onClick={() => update({ scripts: historical.scripts })}
+              >
+                Восстановить сценарии
+              </button>
+            )}
+          </details>
+        )}
         {value && tab === "scripts" ? (
           <div className="aim-scenarios">
             {invalid ? (
@@ -335,7 +400,7 @@ export function AiManager() {
                       aria-label={`Удалить пример: ${example.question}`}
                       onClick={() => {
                         removeAiExample(example.id);
-                        setExamples(aiExamples);
+                        setExamples(readAiExamples());
                       }}
                     >
                       <Trash2 size={15} />

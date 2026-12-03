@@ -1,18 +1,15 @@
-import { answerContext } from "./ai-setup-model.ts";
-import { readAiSetup } from "./ai-setup-store.ts";
+import { getPreviewData } from "./preview-data.ts";
+import { cabinetRequest } from "../cabinet-admin/client";
+import { useSyncExternalStore } from "react";
+import { type AiQuestion, type DiagnosticWindow } from "./ai-setup-model.ts";
 import { readDemoCrm } from "./demo-crm-store.ts";
 import { freeWindows } from "./lead-workflow.ts";
-import { getPreviewData } from "./preview-data.ts";
-import { TUTOR_PROFILE_FIELDS, type TutorProfile } from "./tutor-profile-model.ts";
-import { readTutorProfile } from "./tutor-profile-store.ts";
-
-export function tutorFacts(profile: TutorProfile) {
-  return TUTOR_PROFILE_FIELDS.flatMap(({ key, label }) =>
-    profile[key].trim() ? [{ key, label, value: profile[key].trim() }] : [],
-  );
-}
-
+import type { ReplyMode } from "./communication.ts";
 export type AiSettings = {
+  mode?: ReplyMode;
+  diagnosticWindows?: DiagnosticWindow[];
+  questions?: AiQuestion[];
+  source?: "cabinet-profile" | "verified-history";
   selfCheck?: boolean;
   model: string;
   system: string;
@@ -20,75 +17,172 @@ export type AiSettings = {
   scripts: string;
   slots: string;
 };
-export let settings: AiSettings | null = null;
-export let modelOptions = [
+export const modelOptions = [
   { value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 · 70B" },
 ];
+type HistoricalAiSettings = Pick<AiSettings, "system" | "knowledge" | "scripts">;
+const entries = new Map<
+  string,
+  { settings: AiSettings; historical?: Partial<HistoricalAiSettings> }
+>();
+const listeners = new Set<() => void>();
+export function aiScope() {
+  return getPreviewData()?.workspaceId ?? "preview";
+}
+export function readAiSettings() {
+  return entries.get(aiScope())?.settings;
+}
+export function readHistoricalAiSettings() {
+  return entries.get(aiScope())?.historical;
+}
+export function subscribeAiSettings(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export function useAiSettings() {
+  return useSyncExternalStore(subscribeAiSettings, readAiSettings, () => undefined);
+}
 export async function loadAiSettings() {
-  if (settings) return settings;
-  const r = await fetch("/api/demo/ai-manager", { cache: "no-store" });
-  const data = await r.json();
-  if (!r.ok) throw Error(data.error || "Не удалось загрузить настройки");
-  settings = data.settings;
-  modelOptions = data.models;
-  return settings!;
+  const scope = aiScope();
+  const cached = entries.get(scope)?.settings;
+  if (cached) return cached;
+  const data =
+    scope !== "preview"
+      ? await cabinetRequest<{ settings: AiSettings; historical?: Partial<HistoricalAiSettings> }>(
+          "/api/cabinet/ai-settings",
+        )
+      : await fetch("/api/demo/ai-manager", { cache: "no-store" }).then(async (r) => {
+          const data = await r.json();
+          if (!r.ok) throw Error(data.error || "Не удалось загрузить настройки");
+          return data as { settings: AiSettings; historical?: Partial<HistoricalAiSettings> };
+        });
+  if (scope !== aiScope()) throw Error("Кабинет изменился.");
+  const current = entries.get(scope);
+  if (current) return current.settings;
+  entries.set(scope, data);
+  listeners.forEach((listener) => listener());
+  return data.settings;
+}
+type SaveStatus = "pending" | "saved" | "error" | "";
+const saves = new Map<
+  string,
+  {
+    patch: Partial<AiSettings>;
+    status: SaveStatus;
+    timer?: ReturnType<typeof setTimeout>;
+    running?: boolean;
+  }
+>();
+export function useAiSaveStatus() {
+  return useSyncExternalStore(
+    subscribeAiSettings,
+    () => saves.get(aiScope())?.status ?? "",
+    () => "",
+  );
+}
+function scheduleSave(scope: string) {
+  const save = saves.get(scope);
+  if (!save || save.running) return;
+  clearTimeout(save.timer);
+  save.timer = setTimeout(() => void flushSettings(scope), 450);
+}
+async function flushSettings(scope: string) {
+  const save = saves.get(scope);
+  if (!save || save.running || scope !== aiScope()) return;
+  const patch = save.patch;
+  save.patch = {};
+  save.running = true;
+  try {
+    await cabinetRequest("/api/cabinet/ai-settings", { workspaceId: scope, patch });
+    save.status = Object.keys(save.patch).length ? "pending" : "saved";
+  } catch {
+    save.patch = { ...patch, ...save.patch };
+    save.status = "error";
+  } finally {
+    save.running = false;
+    listeners.forEach((listener) => listener());
+    if (save.status === "pending") scheduleSave(scope);
+  }
+}
+export function retryAiSettings() {
+  const scope = aiScope();
+  const save = saves.get(scope);
+  if (!save) return;
+  save.status = "pending";
+  listeners.forEach((listener) => listener());
+  void flushSettings(scope);
 }
 export type AiExample = { id: string; question: string; original: string; answer: string };
-export let aiExamples: AiExample[] = [];
+const examplesByScope = new Map<string, AiExample[]>();
+export function readAiExamples() {
+  return examplesByScope.get(aiScope()) ?? [];
+}
 
 export function rememberAiExample(question: string, original: string, answer: string) {
-  aiExamples = [
-    ...aiExamples.filter((example) => example.question !== question),
-    { id: crypto.randomUUID(), question, original, answer },
-  ].slice(-8);
+  examplesByScope.set(
+    aiScope(),
+    [
+      ...readAiExamples().filter((example) => example.question !== question),
+      { id: crypto.randomUUID(), question, original, answer },
+    ].slice(-8),
+  );
 }
 
 export function removeAiExample(id: string) {
-  aiExamples = aiExamples.filter((example) => example.id !== id);
+  examplesByScope.set(
+    aiScope(),
+    readAiExamples().filter((example) => example.id !== id),
+  );
 }
 
 export async function generateAi(messages: { role: string; content: string }[], feedback: string) {
   const s = await loadAiSettings();
   const examples: string[] = [];
-  for (const { question, answer } of [...aiExamples].reverse()) {
+  for (const { question, answer } of [...readAiExamples()].reverse()) {
     const example = JSON.stringify({ question, preferredAnswer: answer });
     if (examples.join("\n").length + example.length > 5200) break;
     examples.push(example);
   }
   const context = [...examples, feedback].filter(Boolean).join("\n").slice(0, 6000);
-  const setup = readAiSetup();
-  const live = Boolean(getPreviewData());
-  const slots = live
-    ? freeWindows(readDemoCrm(), setup.windows, Date.now())
-        .map(
-          ({ startsAt }) =>
-            new Date(startsAt).toLocaleString("ru-RU", {
-              timeZone: "Europe/Moscow",
-              dateStyle: "long",
-              timeStyle: "short",
-            }) + " МСК · 30 минут",
-        )
-        .join("\n") || "Свободные окна не указаны. Уточните время у преподавателя."
-    : s.slots;
+  const source = getPreviewData();
+  if (source?.workspaceId) {
+    const slots = freeWindows(readDemoCrm(), s.diagnosticWindows ?? [], Date.now()).map(
+      ({ startsAt }) => startsAt,
+    );
+    const result = await cabinetRequest<{ text: string }>("/api/cabinet/ai-generate", {
+      workspaceId: source.workspaceId,
+      messages: messages.slice(-60),
+      feedback: context,
+      availableStarts: slots,
+    });
+    return result.text;
+  }
   const r = await fetch("/api/demo/ai-manager", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      settings: { ...s, slots },
-      messages: messages.slice(-60),
-      feedback: context,
-      tutorProfile: JSON.stringify(tutorFacts(readTutorProfile())),
-      approvedAnswers: answerContext(setup.questions),
-      reviewOnUnknown: live,
-    }),
+    body: JSON.stringify({ settings: s, messages: messages.slice(-60), feedback: context }),
   });
   const data = await r.json();
   if (!r.ok) throw Error(data.error || "Не удалось подготовить ответ");
   return data.text as string;
 }
 
-export function updateAiSettings(next: AiSettings) {
-  settings = next;
+export function updateAiSettings(patch: Partial<AiSettings>) {
+  const scope = aiScope();
+  const current = entries.get(scope);
+  if (!current) return;
+  const settings = { ...current.settings, ...patch };
+  entries.set(scope, { ...current, settings });
+  if (scope !== "preview") {
+    const save = saves.get(scope) ?? { patch: {}, status: "pending" };
+    save.patch = { ...save.patch, ...patch };
+    save.status = "pending";
+    saves.set(scope, save);
+    scheduleSave(scope);
+  }
+  listeners.forEach((listener) => listener());
 }
 
 export type AiBlock = { title: string; text: string; separator: string };

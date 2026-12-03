@@ -1,7 +1,14 @@
+import { cabinetReason, cabinetRequest } from "../cabinet-admin/client";
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CheckCircle2, Clock3, AlertCircle, Layers3, X } from "lucide-react";
-import { PREVIEW_EVENT, moreLiveChats, getPreviewData, type LiveMeta } from "./preview-data";
+import {
+  PREVIEW_EVENT,
+  moreLiveChats,
+  getPreviewData,
+  refreshLivePreview,
+  type LiveMeta,
+} from "./preview-data";
 const sources = [
   { id: "ads", label: "Объявления", maxAge: 300 },
   { id: "autoload", label: "Автозагрузка", maxAge: 300 },
@@ -33,7 +40,8 @@ export function LiveFreshness() {
   const [open, setOpen] = useState(false),
     [now, setNow] = useState(Date.now),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
   useEffect(() => {
     if (!open) return;
     const update = () => setNow(Date.now());
@@ -45,6 +53,40 @@ export function LiveFreshness() {
     };
   }, [open]);
   const p = getPreviewData();
+  const named = Boolean(p?.workspaceId);
+  const job = p?.importStatus;
+  const namedSources = [
+    ["ads", "Объявления"],
+    ["ad-metrics", "Показы и просмотры"],
+    ["autoload", "Автозагрузка"],
+    ["chats", "Диалоги"],
+    ["messages", "История сообщений"],
+    ["stats", "Статистика кабинета"],
+    ["balance", "Кошелёк"],
+    ["advance", "Аванс CPA"],
+  ];
+  const running = job?.status === "queued" || job?.status === "running";
+  async function refresh() {
+    setBusy(true);
+    setError("");
+    try {
+      if (!named) {
+        await refreshLivePreview();
+        setNow(Date.now());
+        return;
+      }
+      const updated = await cabinetRequest<{ replayed: boolean }>("/api/cabinet/refresh", {});
+      setNotice(
+        updated.replayed
+          ? "Используется последняя проверка или уже запущенная загрузка."
+          : "Обновление добавлено в очередь.",
+      );
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Dialog.Root
       open={open}
@@ -71,137 +113,184 @@ export function LiveFreshness() {
             Последние успешные проверки и полнота данных подключённого кабинета. Время указано по
             Москве.
           </Dialog.Description>
+          {p && (
+            <div className="st-freshness-actions">
+              <button
+                className="st-primary"
+                type="button"
+                onClick={() => void refresh()}
+                disabled={busy || running}
+              >
+                {running ? "Обновление выполняется" : "Обновить данные"}
+              </button>
+              {job?.autoAt && <p>Следующая проверка: {date(job.autoAt)}</p>}
+              {notice && <p role="status">{notice}</p>}
+              {job?.error && <p role="status">{cabinetReason(job.error)}</p>}
+            </div>
+          )}
           <div className="st-freshness-sources">
-            {sources.map(({ id, label, maxAge }) => {
-              const meta = p?.live?.[id],
-                errors = id === "metrics" ? p?.liveMoney?.errors || [] : [];
-              const state = status(
-                  meta,
-                  maxAge,
-                  now,
-                  errors.length > 0 ||
-                    (id === "metrics" &&
-                      Boolean(p?.liveMoney?.wallet?.stale || p?.liveMoney?.advance?.stale)),
-                ),
-                Icon = state.Icon;
-              const saved =
-                id === "ads"
-                  ? p?.catalogAt
-                  : id === "chats"
-                    ? p?.chatsAt
-                    : id === "autoload"
-                      ? p?.feed?.builtAt
-                      : p?.readAt;
-              return (
-                <section className="st-freshness-source" key={id} aria-label={label}>
-                  <div className="st-freshness-source-heading">
-                    <h3>{label}</h3>
-                    <span className={`st-freshness-badge ${state.tone}`}>
-                      <Icon size={14} />
-                      {state.label}
-                    </span>
-                  </div>
-                  <p className="st-freshness-time">
-                    {meta?.observedAt
-                      ? `Успешная проверка: ${date(meta.observedAt)}`
-                      : `Сохранённые данные: ${date(saved)}`}
-                  </p>
-                  {!meta?.observedAt && (
-                    <p>
-                      Живое чтение ещё не подтверждено. Сведения из снимка могут отличаться от
-                      текущего состояния.
-                    </p>
-                  )}
-                  {meta?.error && (
-                    <p>
-                      {meta.error === "http_429" || meta.error === "rate_limit"
-                        ? "Временно достигнут лимит запросов."
-                        : meta.error === "http_403"
-                          ? "Источник не разрешил чтение."
-                          : "Не удалось обновить источник."}{" "}
-                      Показаны последние доступные данные.
-                    </p>
-                  )}
-                  {meta?.coverage?.truncated && (
-                    <p>
-                      Получена часть списка. Этот результат не означает, что загружена вся история.
-                    </p>
-                  )}
-                  {meta?.coverage?.repeated && (
-                    <p>
-                      Проверка списка не завершена: повторившаяся страница не учитывается повторно.
-                    </p>
-                  )}
-                  {id === "metrics" && (
-                    <>
-                      {p?.liveMoney?.wallet?.observedAt && (
+            {named
+              ? namedSources.map(([id, label]) => {
+                  const observedAt = job?.observed?.[id];
+                  const issue = job?.unavailable?.[id];
+                  const partial = job?.coverage?.[id]?.complete === false;
+                  return (
+                    <section className="st-freshness-source" key={id} aria-label={label}>
+                      <div className="st-freshness-source-heading">
+                        <h3>{label}</h3>
+                        <span
+                          className={`st-freshness-badge ${issue || partial ? "warn" : observedAt ? "ok" : ""}`}
+                        >
+                          {issue
+                            ? "Ошибка проверки"
+                            : partial
+                              ? "Частично"
+                              : observedAt
+                                ? "Проверено"
+                                : "Нет новой проверки"}
+                        </span>
+                      </div>
+                      {observedAt && <p>Успешная проверка: {date(observedAt)}</p>}
+                      {issue && <p>{cabinetReason(issue)}</p>}
+                    </section>
+                  );
+                })
+              : sources.map(({ id, label, maxAge }) => {
+                  const meta = p?.live?.[id],
+                    errors = id === "metrics" ? p?.liveMoney?.errors || [] : [];
+                  const state = status(
+                      meta,
+                      maxAge,
+                      now,
+                      errors.length > 0 ||
+                        (id === "metrics" &&
+                          Boolean(p?.liveMoney?.wallet?.stale || p?.liveMoney?.advance?.stale)),
+                    ),
+                    Icon = state.Icon;
+                  const saved =
+                    id === "ads"
+                      ? p?.catalogAt
+                      : id === "chats"
+                        ? p?.chatsAt
+                        : id === "autoload"
+                          ? p?.feed?.builtAt
+                          : p?.readAt;
+                  return (
+                    <section className="st-freshness-source" key={id} aria-label={label}>
+                      <div className="st-freshness-source-heading">
+                        <h3>{label}</h3>
+                        <span className={`st-freshness-badge ${state.tone}`}>
+                          <Icon size={14} />
+                          {state.label}
+                        </span>
+                      </div>
+                      <p className="st-freshness-time">
+                        {meta?.observedAt
+                          ? `Успешная проверка: ${date(meta.observedAt)}`
+                          : `Сохранённые данные: ${date(saved)}`}
+                      </p>
+                      {!meta?.observedAt && (
                         <p>
-                          Кошелёк: {date(p.liveMoney.wallet.observedAt)}
-                          {p.liveMoney.wallet.stale ? " · последнее сохранённое значение" : ""}
+                          Живое чтение ещё не подтверждено. Сведения из снимка могут отличаться от
+                          текущего состояния.
                         </p>
                       )}
-                      {p?.liveMoney?.advance?.observedAt && (
+                      {meta?.error && (
                         <p>
-                          Аванс CPA: {date(p.liveMoney.advance.observedAt)}
-                          {p.liveMoney.advance.stale ? " · последнее сохранённое значение" : ""}
+                          {meta.error === "http_429" || meta.error === "rate_limit"
+                            ? "Временно достигнут лимит запросов."
+                            : meta.error === "http_403"
+                              ? "Источник не разрешил чтение."
+                              : "Не удалось обновить источник."}{" "}
+                          Показаны последние доступные данные.
                         </p>
                       )}
-                      {errors.map((part) => (
-                        <p key={part.part}>
-                          {(
-                            {
-                              wallet: "Кошелёк",
-                              advance: "Аванс CPA",
-                              spend: "История расходов",
-                              expenseBreakdown: "Детализация расходов",
-                            } as Record<string, string>
-                          )[part.part] || "Часть данных"}
-                          : обновление недоступно.
+                      {meta?.coverage?.truncated && (
+                        <p>
+                          Получена часть списка. Этот результат не означает, что загружена вся
+                          история.
                         </p>
-                      ))}
-                    </>
-                  )}
-                  {id === "chats" && meta?.coverage?.nextOffset != null && (
-                    <button
-                      className="st-button st-freshness-more"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        setError("");
-                        try {
-                          await moreLiveChats();
-                        } catch (e) {
-                          setError(e instanceof Error ? e.message : "Не удалось загрузить диалоги");
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      {busy ? "Загружаем…" : "Загрузить более ранние диалоги"}
-                    </button>
-                  )}
-                </section>
-              );
-            })}
+                      )}
+                      {meta?.coverage?.repeated && (
+                        <p>
+                          Проверка списка не завершена: повторившаяся страница не учитывается
+                          повторно.
+                        </p>
+                      )}
+                      {id === "metrics" && (
+                        <>
+                          {p?.liveMoney?.wallet?.observedAt && (
+                            <p>
+                              Кошелёк: {date(p.liveMoney.wallet.observedAt)}
+                              {p.liveMoney.wallet.stale ? " · последнее сохранённое значение" : ""}
+                            </p>
+                          )}
+                          {p?.liveMoney?.advance?.observedAt && (
+                            <p>
+                              Аванс CPA: {date(p.liveMoney.advance.observedAt)}
+                              {p.liveMoney.advance.stale ? " · последнее сохранённое значение" : ""}
+                            </p>
+                          )}
+                          {errors.map((part) => (
+                            <p key={part.part}>
+                              {(
+                                {
+                                  wallet: "Кошелёк",
+                                  advance: "Аванс CPA",
+                                  spend: "История расходов",
+                                  expenseBreakdown: "Детализация расходов",
+                                } as Record<string, string>
+                              )[part.part] || "Часть данных"}
+                              : обновление недоступно.
+                            </p>
+                          ))}
+                        </>
+                      )}
+                      {id === "chats" && meta?.coverage?.nextOffset != null && (
+                        <button
+                          className="st-button st-freshness-more"
+                          disabled={busy}
+                          onClick={async () => {
+                            setBusy(true);
+                            setError("");
+                            try {
+                              await moreLiveChats();
+                            } catch (e) {
+                              setError(
+                                e instanceof Error ? e.message : "Не удалось загрузить диалоги",
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        >
+                          {busy ? "Загружаем…" : "Загрузить более ранние диалоги"}
+                        </button>
+                      )}
+                    </section>
+                  );
+                })}
           </div>
           {error && <p role="alert">{error}</p>}
-          <div className="st-freshness-legend">
-            <h3>Как читать статусы</h3>
-            <p>
-              <strong>Актуально</strong> — есть недавний успешный ответ. <strong>Частично</strong> —
-              загружена только часть данных. <strong>Устарело / нет обновления</strong> — показаны
-              последние хорошие сведения. <strong>Снимок</strong> — сохранённые данные до
-              подтверждения живого чтения.
-            </p>
-            <p>
-              Видимая вкладка проверяет источники примерно раз в минуту, открытый диалог — раз в 30
-              секунд. Остатки средств могут обновляться до пяти минут.
-            </p>
-            <p>
-              Тексты и фотографии карточек могут оставаться из сохранённого снимка. Диагностики и
-              оплаты ведутся в Cantor.
-            </p>
-          </div>
+          {!named && (
+            <div className="st-freshness-legend">
+              <h3>Как читать статусы</h3>
+              <p>
+                <strong>Актуально</strong> — есть недавний успешный ответ. <strong>Частично</strong>{" "}
+                — загружена только часть данных. <strong>Устарело / нет обновления</strong> —
+                показаны последние хорошие сведения. <strong>Снимок</strong> — сохранённые данные до
+                подтверждения живого чтения.
+              </p>
+              <p>
+                Видимая вкладка проверяет источники примерно раз в минуту, открытый диалог — раз в
+                30 секунд. Остатки средств могут обновляться до пяти минут.
+              </p>
+              <p>
+                Тексты и фотографии карточек могут оставаться из сохранённого снимка. Диагностики и
+                оплаты ведутся в Cantor.
+              </p>
+            </div>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

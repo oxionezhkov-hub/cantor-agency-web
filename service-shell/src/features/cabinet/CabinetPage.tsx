@@ -1,7 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { TutorProfilePage } from "../service/tutor-profile.tsx";
+import {
+  CabinetSessionPanel,
+  type CabinetSessionControls,
+} from "../cabinet-admin/CabinetSessionPanel";
 import { LiveFreshness } from "../service/LiveFreshness";
 import { AvitoAudit } from "./AvitoAudit";
+import { CommenterSettings } from "../comments/Commenter";
 import { useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
@@ -140,7 +145,13 @@ function Modal({
     </Dialog.Root>
   );
 }
-export function CabinetPage({ focus }: { focus?: string }) {
+export function CabinetPage({
+  focus,
+  session,
+}: {
+  focus?: string;
+  session?: CabinetSessionControls;
+}) {
   const tab = settingsPage(focus);
   const [current, setCurrent] = useState(0),
     [annual, setAnnual] = useState(false),
@@ -158,7 +169,11 @@ export function CabinetPage({ focus }: { focus?: string }) {
   const setNotice = (text: string) => setNoticeState({ page: tab, text });
   const source = getPreviewData();
   const notification = useNotificationPreferences(
-    (source as { accountId?: string } | null)?.accountId || source?.tutor || "example",
+    source?.workspaceId ||
+      (source as { accountId?: string } | null)?.accountId ||
+      source?.tutor ||
+      "example",
+    !source?.workspaceId,
   );
   const { email, channels, events } = notification;
   const setEmail = (value: string) => notification.update({ email: value });
@@ -255,7 +270,7 @@ export function CabinetPage({ focus }: { focus?: string }) {
     </div>
   );
   return (
-    <div className="st-settings">
+    <div className="st-settings" data-comment-anchor={`settings-${tab}`}>
       {notice && (
         <div className="st-notice" role="status">
           {notice}
@@ -291,15 +306,16 @@ export function CabinetPage({ focus }: { focus?: string }) {
                     .join("")
                 )}
               </div>
-              <div>
+              <div className="st-account-identity">
                 <strong>{sampleCabinet.tutor}</strong>
                 <p>{sampleCabinet.subject}</p>
               </div>
+              {session && <CabinetSessionPanel session={session} />}
             </div>
             <div className="st-actions st-account-actions">
               <a
                 className="st-button"
-                href="https://www.avito.ru/profile"
+                href={source?.profileFacts?.confirmed?.profileUrl || "https://www.avito.ru/profile"}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -431,6 +447,7 @@ export function CabinetPage({ focus }: { focus?: string }) {
               <ChevronRight size={15} aria-hidden="true" />
             </Link>
           </section>
+          <CommenterSettings />
         </>
       )}
       {tab === "notifications" && (

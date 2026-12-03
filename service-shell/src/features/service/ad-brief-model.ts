@@ -28,7 +28,7 @@ export const briefQuestions: BriefQuestion[] = [
     key: "subject",
     prompt: "Какой предмет рекламируем?",
     label: "Предмет",
-    placeholder: "Например, русский язык",
+    placeholder: "Например, математика или английский язык",
     limit: 100,
   },
   {

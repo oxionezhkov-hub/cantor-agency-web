@@ -494,17 +494,18 @@ export function PaymentsSection({
 export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadScope?: string }) {
   const { state, storageError } = useDemoCrm();
   const [selectedLeadId, setLeadId] = useState(leadScope ?? "igor");
-  const selectedLead = state.leads.find((item) => item.id === selectedLeadId);
   const leadId =
-    leadScope ?? selectedLead?.id ?? state.leads.find((item) => !item.closedAt)?.id ?? "";
-  const { windows: configuredWindows } = useAiSetup();
-  const windows = getPreviewData() ? configuredWindows : exampleWindows;
+    leadScope ??
+    state.leads.find(({ id }) => id === selectedLeadId)?.id ??
+    state.leads.find((item) => !item.closedAt)?.id ??
+    "";
+  const setup = useAiSetup();
+  const windows = getPreviewData()?.workspaceId ? setup.windows : exampleWindows;
   const [slotId, setSlotId] = useState(windows[0]?.id ?? "");
   const [manualDate, setManualDate] = useState("");
   const [manualTime, setManualTime] = useState("10:00");
   const [customTime, setCustomTime] = useState(false);
-  const livePreview = Boolean(getPreviewData());
-  const manualScheduling = livePreview && (windows.length === 0 || customTime);
+  const manualScheduling = Boolean(getPreviewData()) && (windows.length === 0 || customTime);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -541,7 +542,7 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
       manualScheduling && Number.isFinite(manualInstant)
         ? { startsAt: new Date(manualInstant).toISOString() }
         : windows.find((item) => item.id === slotId);
-    if (!slot || !leadId) return;
+    if (!slot) return;
     request.current ??= crypto.randomUUID();
     try {
       changeDemoCrm((current) =>
@@ -567,15 +568,7 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
               Date.now(),
             ),
       );
-      setNotice(
-        livePreview
-          ? editing
-            ? "Встреча перенесена в текущей вкладке."
-            : "Запись добавлена в текущей вкладке."
-          : editing
-            ? "Встреча перенесена. Старое окно освобождено."
-            : "Запись сохранена.",
-      );
+      setNotice(editing ? "Встреча перенесена. Старое окно освобождено." : "Запись сохранена.");
       setEditing(null);
       request.current = null;
     } catch (e) {
@@ -618,7 +611,9 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
           {storageError}
         </p>
       ) : null}
-      {livePreview && windows.length > 0 && (!leadScope || !active.length || editing) ? (
+      {getPreviewData()?.workspaceId &&
+      windows.length > 0 &&
+      (!leadScope || !active.length || editing) ? (
         <button
           type="button"
           className="crm-secondary"
