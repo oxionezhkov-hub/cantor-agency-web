@@ -1,4 +1,7 @@
-import { TUTOR_PROFILE_FIELDS } from "../../src/features/service/tutor-profile-model.ts";
+import {
+  hasUnsupportedProfileCharacters,
+  TUTOR_PROFILE_FIELDS,
+} from "../../src/features/service/tutor-profile-model.ts";
 
 const PROFILE_KEY = "tutor-profile:6c974a5d5326:v1";
 const MAX_BYTES = 48 * 1024;
@@ -16,7 +19,7 @@ function profileValues(value) {
       !Object.hasOwn(value, key) ||
       typeof value[key] !== "string" ||
       value[key].length > limit ||
-      /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(value[key])
+      hasUnsupportedProfileCharacters(value[key])
     )
       return null;
     fields[key] = value[key].trim();

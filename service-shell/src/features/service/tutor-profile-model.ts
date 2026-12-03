@@ -15,6 +15,10 @@ export type TutorProfileField = (typeof TUTOR_PROFILE_FIELDS)[number]["key"];
 export type TutorProfile = Readonly<Record<TutorProfileField, string>>;
 export const TUTOR_IMPORT_MAX_BYTES = 64 * 1024;
 
+export function hasUnsupportedProfileCharacters(value: string) {
+  return /\p{Cc}/u.test(value.replace(/[\n\r\t]/gu, ""));
+}
+
 type SnapshotFacts = {
   subject: string;
   ads: ReadonlyArray<{ attributes?: Record<string, string> }>;
@@ -104,7 +108,7 @@ export function parseTutorProfileImport(filename: string, contents: string): Par
   const input = contents.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
   if (new TextEncoder().encode(input).byteLength > TUTOR_IMPORT_MAX_BYTES)
     throw new Error("Размер файла должен быть до 64 КБ.");
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(input))
+  if (hasUnsupportedProfileCharacters(input))
     throw new Error("Используйте обычный текст в кодировке UTF-8.");
 
   const extension = filename.split(".").pop()?.toLowerCase();
