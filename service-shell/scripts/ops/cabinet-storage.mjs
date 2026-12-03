@@ -1,0 +1,943 @@
+import { projectMessengerMedia } from "./cabinet-messenger-media.mjs";
+import { readLinkedFeed } from "./cabinet-linked-feed.mjs";
+import {
+  initialCabinetAiSettings,
+  managedAiModels,
+  readVerifiedAiHistory,
+} from "./cabinet-ai-settings.mjs";
+import { DurableObject } from "cloudflare:workers";
+import { activeTrackerProjects } from "./tracker-inventory.mjs";
+import { historicalDobryninaMedia } from "./cabinet-media.mjs";
+import { template } from "./owner-checklist.mjs";
+import {
+  allowedLegacyAccounts,
+  digest,
+  equal,
+  protectCredentials,
+  random,
+} from "./cabinet-admin.mjs";
+import {
+  checkConnection,
+  getToken,
+  MAX_JOB_STEPS,
+  MAX_PAGES,
+  readAdvance,
+  readBalance,
+  readPage,
+  readListingStatistics,
+  readStatistics,
+} from "./cabinet-source.mjs";
+
+const CREATE = `
+  CREATE TABLE IF NOT EXISTS connection (id TEXT PRIMARY KEY, metadata TEXT NOT NULL, encrypted TEXT);
+  CREATE TABLE IF NOT EXISTS job (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, parent TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind, parent, id));
+  CREATE TABLE IF NOT EXISTS employees (
+    id TEXT PRIMARY KEY, login TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL,
+    verifier TEXT NOT NULL, temporary_until INTEGER, revoked_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, employee_id TEXT NOT NULL, expiry INTEGER NOT NULL,
+    FOREIGN KEY(employee_id) REFERENCES employees(id)
+  );
+  CREATE INDEX IF NOT EXISTS session_employee ON sessions(employee_id);
+  CREATE TABLE IF NOT EXISTS access_links (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL, revoked_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS access_sessions (
+    token TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES access_links(id), expiry INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS access_session_link ON access_sessions(link_id);
+  CREATE TABLE IF NOT EXISTS owner_checklist (
+    id TEXT PRIMARY KEY, position INTEGER NOT NULL, item TEXT NOT NULL
+  );
+`;
+const hour = 3600000;
+const refreshInterval = 6 * hour;
+const readSections = ["stats", "balance", "advance", "media", "ad-metrics", "autoload"];
+const encode = (value) => JSON.stringify(value);
+const own = (error, status) => ({ error, status });
+const encoder = new TextEncoder();
+const nowIso = () => new Date().toISOString();
+const expose = ({ id, name, login, temporary_until, revoked_at }) => ({
+  id,
+  name,
+  login,
+  role: "tester",
+  temporaryUntil: temporary_until,
+  revokedAt: revoked_at,
+});
+const passwordVersion = "v2:";
+async function verifier(env, password, salt, legacy = false) {
+  let material = encoder.encode(password);
+  if (!legacy) {
+    if (!/^[a-f0-9]{64}$/.test(env.CABINET_CONNECTION_KEY || "")) {
+      throw new Error("password_keys_unavailable");
+    }
+    const pepper = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode(env.CABINET_CONNECTION_KEY),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    material = await crypto.subtle.sign(
+      "HMAC",
+      pepper,
+      encoder.encode("Cantor employee password v2\0" + password),
+    );
+  }
+  const key = await crypto.subtle.importKey("raw", material, "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: encoder.encode(salt),
+      iterations: legacy ? 600000 : 100000,
+    },
+    key,
+    256,
+  );
+  return (
+    (legacy ? "" : passwordVersion) +
+    Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, "0")).join("")
+  );
+}
+async function newPassword(env, password = random(16)) {
+  const salt = random(16);
+  return { salt, password, verifier: await verifier(env, password, salt) };
+}
+
+export class CabinetStorage extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(CREATE);
+  }
+  one(query, ...args) {
+    return this.sql.exec(query, ...args).toArray()[0];
+  }
+  rows(query, ...args) {
+    return this.sql.exec(query, ...args).toArray();
+  }
+  checklist() {
+    const items = new Map(template.map((item) => [item.id, item]));
+    for (const { id, item } of this.rows(
+      "SELECT id, item FROM owner_checklist ORDER BY position, id",
+    )) {
+      items.set(id, JSON.parse(item));
+    }
+    return [...items.values()];
+  }
+  updateChecklist(command) {
+    const current = this.checklist();
+    if (command.action === "add") {
+      if (current.length >= 50) return own("checklist_limit", 409);
+      const item = {
+        id: random(12),
+        group: "Дополнительно",
+        title: command.title,
+        note: "",
+        done: false,
+      };
+      this.sql.exec(
+        "INSERT INTO owner_checklist VALUES (?,?,?)",
+        item.id,
+        current.length,
+        encode(item),
+      );
+      return { item };
+    }
+    const item = current.find((item) => item.id === command.id);
+    if (!item) return own("checklist_item_not_found", 404);
+    const next = { ...item, ...command.update };
+    this.sql.exec(
+      "INSERT INTO owner_checklist VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET item=excluded.item",
+      item.id,
+      current.indexOf(item),
+      encode(next),
+    );
+    return { item: next };
+  }
+  connections() {
+    return this.rows("SELECT metadata FROM connection ORDER BY id LIMIT 100").map(({ metadata }) =>
+      JSON.parse(metadata),
+    );
+  }
+  connection(id) {
+    const row = this.one("SELECT metadata FROM connection WHERE id=?", id);
+    return row ? JSON.parse(row.metadata) : null;
+  }
+  register(metadata) {
+    const current = this.connection(metadata.id);
+    if (current) return { ok: true };
+    if (this.one("SELECT COUNT(*) AS count FROM connection").count >= 100)
+      return own("inventory_limit", 409);
+    this.sql.exec(
+      "INSERT INTO connection (id, metadata) VALUES (?,?)",
+      metadata.id,
+      encode(metadata),
+    );
+    return { ok: true };
+  }
+  configure(metadata, encrypted) {
+    if (this.job()?.status === "running" || this.job()?.status === "queued")
+      return own("connection_busy", 409);
+    this.sql.exec(
+      "INSERT INTO connection VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata, encrypted=excluded.encrypted",
+      metadata.id,
+      encode(metadata),
+      encrypted,
+    );
+    this.cachedToken = null;
+    return { ok: true };
+  }
+  job() {
+    const row = this.one("SELECT value FROM job WHERE id=1");
+    return row ? JSON.parse(row.value) : null;
+  }
+  storeJob(value) {
+    this.sql.exec(
+      "INSERT INTO job VALUES (1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+      encode(value),
+    );
+  }
+  summary() {
+    const job = this.job();
+    if (!job) return null;
+    const {
+      id,
+      status,
+      phase,
+      page,
+      steps,
+      attempts,
+      nextAt,
+      updatedAt,
+      startedAt,
+      error,
+      partial,
+      unavailable,
+      observed,
+      coverage,
+      autoAt,
+    } = job;
+    return {
+      id,
+      status,
+      phase,
+      page,
+      steps,
+      attempts,
+      nextAt,
+      updatedAt,
+      startedAt,
+      error,
+      partial,
+      unavailable,
+      observed,
+      coverage,
+      autoAt,
+    };
+  }
+  details() {
+    const info = this.summary();
+    const employees = this.rows(
+      "SELECT id, name, login, temporary_until, revoked_at FROM employees ORDER BY name, login",
+    ).map(expose);
+    const imported = Object.fromEntries(
+      this.rows("SELECT kind,COUNT(*) AS total FROM items GROUP BY kind").map(({ kind, total }) => [
+        kind,
+        total,
+      ]),
+    );
+    const accessLinks = this.rows(
+      "SELECT id, name, created_at AS createdAt, revoked_at AS revokedAt FROM access_links ORDER BY created_at DESC",
+    );
+    const legacy = employees.map(({ id, name, revokedAt }) => ({
+      id,
+      name,
+      revokedAt,
+      legacy: true,
+    }));
+    return { cabinet: info, accessLinks, legacy, imported };
+  }
+  async activate(metadata) {
+    const previous = this.job();
+    if (previous) {
+      if (previous.nextAt && !(await this.ctx.storage.getAlarm()))
+        await this.ctx.storage.setAlarm(previous.nextAt);
+      return { cabinet: this.summary(), replayed: true };
+    }
+    if (
+      metadata.source === "configured" &&
+      !this.one(
+        "SELECT encrypted FROM connection WHERE id=? AND encrypted IS NOT NULL",
+        metadata.id,
+      )
+    ) {
+      return own("connection_unavailable", 409);
+    }
+    const nextAt = Date.now() + 250;
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        "INSERT OR IGNORE INTO connection (id,metadata) VALUES (?,?)",
+        metadata.id,
+        encode(metadata),
+      );
+      this.storeJob({
+        id: metadata.id,
+        status: "queued",
+        phase: "profile",
+        page: 0,
+        chatId: "",
+        steps: 0,
+        attempts: 0,
+        partial: false,
+        startedAt: nowIso(),
+        updatedAt: nowIso(),
+        nextAt,
+        error: null,
+      });
+    });
+    await this.ctx.storage.setAlarm(nextAt);
+    return { cabinet: this.summary(), replayed: false };
+  }
+  async refresh(session) {
+    if (session) {
+      const identity = this.identify(session);
+      if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
+    }
+    const previous = this.job();
+    if (!previous) return own("cabinet_not_found", 404);
+    if (["queued", "running"].includes(previous.status))
+      return { cabinet: this.summary(), replayed: true };
+    if (previous.updatedAt && Date.now() - Date.parse(previous.updatedAt) < 60_000) {
+      return { cabinet: this.summary(), replayed: true };
+    }
+    const nextAt = Date.now() + 250;
+    const historyCoverage = previous.coverage?.messages ?? {
+      complete: previous.status === "ready",
+    };
+    this.storeJob({
+      ...previous,
+      mode: "refresh",
+      coverage: { ...previous.coverage, messages: historyCoverage },
+      status: "queued",
+      phase: "profile",
+      page: 0,
+      steps: 0,
+      attempts: 0,
+      error: null,
+      nextAt,
+      partial: !historyCoverage.complete,
+      autoAt: null,
+      chatId: "",
+      summaryAttempted: false,
+      fingerprint: null,
+    });
+    await this.ctx.storage.setAlarm(nextAt);
+    return { cabinet: this.summary(), replayed: false };
+  }
+  summaryItem(id) {
+    const row = this.one("SELECT value FROM items WHERE kind='summary' AND parent='' AND id=?", id);
+    return row ? JSON.parse(row.value) : null;
+  }
+  async aiSettings(token, patch) {
+    const identity = this.identify(token);
+    if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
+    const historical = await readVerifiedAiHistory(this.env, identity.workspaceId).catch(
+      () => null,
+    );
+    // Re-read after the asynchronous lookup so patches on separate fields compose.
+    const stored = this.summaryItem("ai-settings");
+    const defaults = initialCabinetAiSettings(
+      this.summaryItem("profile"),
+      stored ? null : historical,
+    );
+    const settings = { ...defaults, ...stored, ...patch };
+    if (patch) this.storeSummaryItem("ai-settings", settings);
+    return {
+      settings,
+      models: managedAiModels,
+      ...(historical && stored && settings.source !== "verified-history" ? { historical } : {}),
+    };
+  }
+  messengerImage(token, key) {
+    const identity = this.identify(token);
+    if (!identity || identity.mustChangePassword) return null;
+    const projection = projectMessengerMedia(
+      this.records("chats"),
+      this.records("ads").map((a) => a.id),
+      this.connection(identity.workspaceId)?.userId,
+    );
+    return projection.assets.get(key) || null;
+  }
+  async canReadMedia(token, key) {
+    const identity = this.identify(token);
+    return Boolean(
+      identity?.workspaceId === "6c974a5d5326" &&
+      !identity.mustChangePassword &&
+      this.summaryItem("media")?.keys?.includes(key),
+    );
+  }
+  async retry() {
+    const job = this.job();
+    if (!job) return own("cabinet_not_found", 404);
+    if (job.status !== "failed") return { cabinet: this.summary(), replayed: true };
+    job.attempts = 0;
+    job.nextAt = Date.now() + 250;
+    job.status = "queued";
+    this.storeJob(job);
+    await this.ctx.storage.setAlarm(job.nextAt);
+    return { cabinet: this.summary(), replayed: false };
+  }
+  async credentials(id) {
+    if (this.env.CABINET_SOURCE_MODE === "synthetic") return {};
+    const managed = this.env.CABINET_TASKS_PROJECTS && (await activeTrackerProjects(this.env));
+    const assigned = managed?.some((project) => project.accountId === id && project.manager);
+    if (managed && !assigned) throw new Error("connection_unavailable");
+    const row = this.one("SELECT encrypted FROM connection WHERE id=?", id);
+    if (row?.encrypted) return protectCredentials(this.env, row.encrypted, id, true);
+    const allowed = allowedLegacyAccounts(this.env);
+    if (allowed && !allowed.includes(id)) {
+      const permitted =
+        this.connection(id)?.source === "tracker" &&
+        this.env.CABINET_TASKS_OWNER_ACTIVATION === "enabled" &&
+        assigned;
+      if (!permitted) throw new Error("connection_unavailable");
+    }
+    const account = await this.env.CABINET_LEGACY_ACCOUNTS?.get(`account:${id}`, "json");
+    if (
+      account?.id === id &&
+      String(account.userId) === this.connection(id)?.userId &&
+      account.clientId &&
+      account.clientSecret
+    )
+      return account;
+    throw new Error("connection_unavailable");
+  }
+  async token(id) {
+    if (!this.cachedToken || this.cachedToken.expires <= Date.now())
+      this.cachedToken = await getToken(
+        this.env,
+        await this.credentials(id),
+        this.connection(id).userId,
+      );
+    return this.cachedToken;
+  }
+  getNextChat(after) {
+    return (
+      this.one(
+        "SELECT id FROM items WHERE kind='chats' AND parent='' AND id>? ORDER BY id LIMIT 1",
+        after,
+      )?.id || ""
+    );
+  }
+  async alarm() {
+    const job = this.job();
+    if (!job) return;
+    if (!["queued", "running"].includes(job.status)) {
+      if (!job.autoAt) return;
+      if (job.autoAt > Date.now()) {
+        await this.ctx.storage.setAlarm(job.autoAt);
+        return;
+      }
+      await this.refresh();
+      return;
+    }
+    if (job.nextAt > Date.now()) {
+      await this.ctx.storage.setAlarm(job.nextAt);
+      return;
+    }
+    await this.ctx.storage.setAlarm(Date.now() + 60000);
+    job.status = "running";
+    job.updatedAt = nowIso();
+    this.storeJob(job);
+    try {
+      const limiter = this.env.CABINET_READ_LIMIT;
+      if (this.env.CABINET_SOURCE_MODE !== "synthetic" && !limiter)
+        throw new Error("source_limiter_missing");
+      let withinLimit = true;
+      if (limiter) {
+        try {
+          withinLimit = (await limiter.limit({ key: "account-import" })).success;
+        } catch {
+          throw new Error("source_limiter_unavailable");
+        }
+      }
+      if (!withinLimit) {
+        job.nextAt = Date.now() + 60_000;
+        job.error = "cantor_rate_limit";
+        this.storeJob(job);
+        await this.ctx.storage.setAlarm(job.nextAt);
+        return;
+      }
+      const phase = job.phase;
+      const userId = this.connection(job.id).userId;
+      const token = ["media", "autoload"].includes(phase) ? null : await this.token(job.id);
+      if (phase === "profile") {
+        const value = await checkConnection(this.env, token, userId);
+        this.storeSummaryItem(phase, value);
+        job.phase = "ads";
+      } else if (readSections.includes(phase)) {
+        const value = await this.readSummarySection(phase, token, userId, job.id);
+        if (phase === "media" && value) {
+          const { descriptions, ...media } = value;
+          this.ctx.storage.transactionSync(() => {
+            this.storeSummaryItem("media", media);
+            for (const row of descriptions) {
+              this.sql.exec(
+                "INSERT OR REPLACE INTO items VALUES ('ad-text','',?,?)",
+                row.id,
+                encode(row),
+              );
+            }
+          });
+        } else if (value || phase === "autoload") this.storeSummaryItem(phase, value);
+        this.advanceSummary(job);
+      } else {
+        const batch = await readPage(this.env, token, userId, job.phase, job.page, job.chatId);
+        this.ctx.storage.transactionSync(() => {
+          const parent = job.phase === "messages" ? job.chatId : "";
+          const fingerprint = batch.items.map(({ id }) => id).join(",");
+          const repeated = job.page > 0 && fingerprint && fingerprint === job.fingerprint;
+          if (repeated) job.partial = true;
+          for (const entry of batch.items) {
+            this.sql.exec(
+              "INSERT INTO items VALUES (?,?,?,?) ON CONFLICT(kind,parent,id) DO UPDATE SET value=excluded.value",
+              job.phase,
+              parent,
+              entry.id,
+              encode(entry),
+            );
+          }
+          this.advance(job, repeated ? { more: false, repeated: true } : batch);
+          job.fingerprint = job.page > 0 ? fingerprint : null;
+        });
+      }
+      if (phase !== "media") job.observed = { ...job.observed, [phase]: nowIso() };
+      if (job.unavailable) delete job.unavailable[phase];
+      job.steps++;
+      job.attempts = 0;
+      job.error = null;
+      if (job.steps >= MAX_JOB_STEPS && job.phase !== "done") {
+        job.partial = true;
+        job.phase = "done";
+      }
+      if (job.phase === "done" && job.mode !== "refresh") {
+        job.coverage = { ...job.coverage, messages: { complete: !job.partial } };
+      }
+      job.status = job.phase === "done" ? (job.partial ? "partial" : "ready") : "running";
+      job.nextAt = job.phase === "done" ? null : Date.now() + 3000;
+    } catch (error) {
+      if ([401, 403].includes(error.status)) this.cachedToken = null;
+      job.attempts++;
+      const message = String(error.message);
+      job.error =
+        /^avito_http_\d{3}$/.test(message) ||
+        [
+          "avito_account_mismatch",
+          "connection_unavailable",
+          "source_not_configured",
+          "source_limiter_missing",
+          "unexpected_source_response",
+          "source_limiter_unavailable",
+          "avito_token_transport",
+          "avito_read_transport",
+          "avito_token_response_invalid",
+          "source_response_too_large",
+          "source_token_invalid",
+          "feed_inventory_incomplete",
+          "feed_connection_ambiguous",
+        ].includes(message)
+          ? message
+          : "source_unavailable";
+      const numericDelay = Number(error.retryAfter) * 1000;
+      const retryAfter = numericDelay || Date.parse(error.retryAfter) - Date.now() || 0;
+      const delay = Math.min(3600000, Math.max(retryAfter, 10000 * 2 ** (job.attempts - 1)));
+      const terminal = job.attempts >= 5 || job.error === "avito_account_mismatch";
+      if (terminal && readSections.includes(job.phase)) {
+        job.partial = true;
+        const skipped = job.phase;
+        const errors = { ...job.unavailable, [skipped]: job.error };
+        job.unavailable = errors;
+        job.attempts = 0;
+        this.advanceSummary(job);
+        job.status = job.phase === "done" ? "partial" : "running";
+        job.nextAt = job.phase === "done" ? null : Date.now() + delay;
+      } else {
+        job.status = terminal ? "failed" : "running";
+        job.nextAt = terminal ? null : Date.now() + delay;
+      }
+    }
+    job.updatedAt = nowIso();
+    this.storeJob(job);
+    if (job.nextAt) await this.ctx.storage.setAlarm(job.nextAt);
+    else if (
+      this.env.CABINET_SOURCE_MODE === "avito" &&
+      !["connection_unavailable", "avito_account_mismatch"].includes(job.error)
+    ) {
+      job.autoAt = Date.now() + refreshInterval;
+      this.storeJob(job);
+      await this.ctx.storage.setAlarm(job.autoAt);
+    } else await this.ctx.storage.deleteAlarm();
+  }
+  storeSummaryItem(section, value) {
+    this.sql.exec("INSERT OR REPLACE INTO items VALUES ('summary','',?,?)", section, encode(value));
+  }
+  readSummarySection(phase, token, userId, accountId) {
+    if (phase === "stats") return readStatistics(this.env, token, userId);
+    if (phase === "balance") return readBalance(this.env, token, userId);
+    if (phase === "advance") return readAdvance(this.env, token);
+    if (phase === "autoload") return readLinkedFeed(this.env.CABINET_LEGACY_ACCOUNTS, accountId);
+    const ads = this.rows("SELECT id FROM items WHERE kind='ads' AND parent=''").map(
+      ({ id }) => id,
+    );
+    if (phase === "ad-metrics") return readListingStatistics(this.env, token, userId, ads);
+    return historicalDobryninaMedia(this.env, accountId, ads, digest);
+  }
+  advanceSummary(job) {
+    const next = readSections[readSections.indexOf(job.phase) + 1];
+    if (next) job.phase = next;
+    else this.finishSummary(job);
+  }
+  advance(job, batch) {
+    const maxPages = job.mode === "refresh" ? 4 : MAX_PAGES;
+    if (batch.more && job.page + 1 < maxPages) {
+      job.page++;
+      return;
+    }
+    if (batch.more) job.partial = true;
+    if (job.phase === "ads" || job.phase === "chats") {
+      job.coverage = {
+        ...job.coverage,
+        [job.phase]: { complete: !batch.more && !batch.repeated, pages: job.page + 1 },
+      };
+    }
+    job.page = 0;
+    if (job.phase === "ads") {
+      job.phase = "chats";
+      return;
+    }
+    job.chatId = this.getNextChat(job.chatId);
+    if (job.phase === "chats") {
+      job.phase = "stats";
+      return;
+    }
+    job.phase = job.chatId ? "messages" : job.summaryAttempted ? "done" : "stats";
+  }
+  finishSummary(job) {
+    job.summaryAttempted = true;
+    job.phase = job.chatId && job.mode !== "refresh" ? "messages" : "done";
+  }
+  async createAccessLink(name) {
+    if (!this.job()) return own("cabinet_not_found", 404);
+    const token = random();
+    const hash = await digest(token);
+    const link = { id: random(12), name, createdAt: Date.now(), revokedAt: null };
+    this.sql.exec(
+      "INSERT INTO access_links VALUES (?,?,?,?,NULL)",
+      link.id,
+      name,
+      hash,
+      link.createdAt,
+    );
+    return { link, token };
+  }
+  async changeAccessLink(id, action) {
+    if (typeof id !== "string" || !/^[a-f0-9]{24}$/.test(id))
+      return own("access_link_not_found", 404);
+    const token = action === "reissue" ? random() : null;
+    const hash = token ? await digest(token) : null;
+    return this.ctx.storage.transactionSync(() => {
+      const row = this.one("SELECT name,created_at,revoked_at FROM access_links WHERE id=?", id);
+      if (!row) return own("access_link_not_found", 404);
+      const revokedAt = token ? null : (row.revoked_at ?? Date.now());
+      if (hash)
+        this.sql.exec("UPDATE access_links SET hash=?,revoked_at=NULL WHERE id=?", hash, id);
+      else this.sql.exec("UPDATE access_links SET revoked_at=? WHERE id=?", revokedAt, id);
+      this.sql.exec("DELETE FROM access_sessions WHERE link_id=?", id);
+      return {
+        link: { id, name: row.name, createdAt: row.created_at, revokedAt },
+        ...(token ? { token } : {}),
+      };
+    });
+  }
+  accessIdentity(link) {
+    if (!link || link.revoked_at) return null;
+    return {
+      role: "tester",
+      workspaceId: this.job().id,
+      employeeId: link.id,
+      name: link.name,
+      mustChangePassword: false,
+    };
+  }
+  async exchangeAccessLink(hash) {
+    const token = random();
+    const sessionHash = await digest(token);
+    const link = this.one("SELECT id,name,revoked_at FROM access_links WHERE hash=?", hash);
+    const identity = this.accessIdentity(link);
+    if (!identity) return null;
+    this.sql.exec("DELETE FROM access_sessions WHERE expiry<=?", Date.now());
+    this.sql.exec(
+      "INSERT INTO access_sessions VALUES (?,?,?)",
+      sessionHash,
+      link.id,
+      Date.now() + 12 * hour,
+    );
+    return { token, identity };
+  }
+  employee(id) {
+    return this.one("SELECT * FROM employees WHERE id=?", id);
+  }
+  async createEmployee(name, login) {
+    if (!this.job()) return own("cabinet_not_found", 404);
+    if (this.one("SELECT id FROM employees WHERE login=?", login))
+      return own("employee_exists", 409);
+    const secret = await newPassword(this.env);
+    const id = random(12);
+    if (this.one("SELECT id FROM employees WHERE login=?", login))
+      return own("employee_exists", 409);
+    this.sql.exec(
+      "INSERT INTO employees VALUES (?,?,?,?,?,?,NULL)",
+      id,
+      login,
+      name,
+      secret.salt,
+      secret.verifier,
+      Date.now() + 24 * hour,
+    );
+    return { employee: expose(this.employee(id)), temporaryPassword: secret.password };
+  }
+  async changeEmployee(id, action) {
+    if (typeof id !== "string" || !this.employee(id)) return own("employee_not_found", 404);
+    const secret = action === "reset" ? await newPassword(this.env) : null;
+    this.ctx.storage.transactionSync(() => {
+      if (secret)
+        this.sql.exec(
+          "UPDATE employees SET salt=?,verifier=?,temporary_until=?,revoked_at=NULL WHERE id=?",
+          secret.salt,
+          secret.verifier,
+          Date.now() + 24 * hour,
+          id,
+        );
+      else this.sql.exec("UPDATE employees SET revoked_at=? WHERE id=?", Date.now(), id);
+      this.sql.exec("DELETE FROM sessions WHERE employee_id=?", id);
+    });
+    return {
+      employee: expose(this.employee(id)),
+      ...(secret ? { temporaryPassword: secret.password } : {}),
+    };
+  }
+  identity(employee) {
+    if (
+      !employee ||
+      employee.revoked_at ||
+      (employee.temporary_until && employee.temporary_until < Date.now())
+    )
+      return null;
+    return {
+      role: "tester",
+      workspaceId: this.job().id,
+      employeeId: employee.id,
+      login: employee.login,
+      name: employee.name,
+      mustChangePassword: Boolean(employee.temporary_until),
+    };
+  }
+  identify(token) {
+    const access = this.one(
+      "SELECT access_links.id,access_links.name,access_links.revoked_at FROM access_sessions JOIN access_links ON access_sessions.link_id=access_links.id WHERE token=? AND expiry>?",
+      token,
+      Date.now(),
+    );
+    if (access) return this.accessIdentity(access);
+    const employee = this.one(
+      "SELECT employees.* FROM sessions JOIN employees ON employee_id=employees.id WHERE token=? AND expiry>?",
+      token,
+      Date.now(),
+    );
+    return this.identity(employee);
+  }
+  async login(login, password) {
+    const candidate = this.one("SELECT * FROM employees WHERE login=?", login);
+    const actual = await verifier(
+      this.env,
+      password,
+      candidate?.salt || "unknown-employee-timing-salt",
+      Boolean(candidate && !candidate.verifier.startsWith(passwordVersion)),
+    );
+    const token = random();
+    const hash = await digest(token);
+    const current = candidate && this.employee(candidate.id);
+    if (!current || !equal(actual, current.verifier)) return null;
+    const identity = this.identity(current);
+    if (!identity) return null;
+    this.sql.exec("DELETE FROM sessions WHERE expiry<=?", Date.now());
+    this.sql.exec("INSERT INTO sessions VALUES (?,?,?)", hash, current.id, Date.now() + 12 * hour);
+    return { token, identity };
+  }
+  logout(token) {
+    this.sql.exec("DELETE FROM access_sessions WHERE token=?", token);
+    this.sql.exec("DELETE FROM sessions WHERE token=?", token);
+  }
+  async changePassword(oldToken, password) {
+    const identity = this.identify(oldToken);
+    if (!identity?.mustChangePassword) return null;
+    const employee = this.employee(identity.employeeId);
+    if (
+      equal(
+        await verifier(
+          this.env,
+          password,
+          employee.salt,
+          !employee.verifier.startsWith(passwordVersion),
+        ),
+        employee.verifier,
+      )
+    )
+      return null;
+    const secret = await newPassword(this.env, password);
+    const token = random();
+    const hash = await digest(token);
+    if (!this.identify(oldToken)?.mustChangePassword) return null;
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        "UPDATE employees SET salt=?,verifier=?,temporary_until=NULL WHERE id=?",
+        secret.salt,
+        secret.verifier,
+        employee.id,
+      );
+      this.sql.exec("DELETE FROM sessions WHERE employee_id=?", employee.id);
+      this.sql.exec(
+        "INSERT INTO sessions VALUES (?,?,?)",
+        hash,
+        employee.id,
+        Date.now() + 12 * hour,
+      );
+    });
+    return { token, identity: this.identity(this.employee(employee.id)) };
+  }
+  records(kind, parent = "") {
+    return this.rows("SELECT value FROM items WHERE kind=? AND parent=?", kind, parent).map(
+      ({ value }) => JSON.parse(value),
+    );
+  }
+  bootstrap(token) {
+    const identity = this.identify(token);
+    if (!identity) return own("unauthorized", 401);
+    if (identity.mustChangePassword) return own("password_change_required", 403);
+    const job = this.job();
+    const ads = this.records("ads");
+    const historicalText = new Map(this.records("ad-text").map(({ id, text }) => [id, text]));
+    const summary = Object.fromEntries(
+      this.rows("SELECT id,value FROM items WHERE kind='summary'").map(({ id, value }) => [
+        id,
+        JSON.parse(value),
+      ]),
+    );
+    const messengerMedia = projectMessengerMedia(
+      this.records("chats"),
+      ads.map((a) => a.id),
+      this.connection(job.id).userId,
+    );
+    return {
+      ...summary.stats,
+      balance: summary.balance,
+      feed: summary.autoload || undefined,
+      adMetrics: summary["ad-metrics"] || undefined,
+      workspaceId: job.id,
+      tutor: this.connection(job.id).name,
+      tutorAvatarUrl: messengerMedia.avatar
+        ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
+        : summary.media?.avatarUrl,
+      profileFacts: {
+        confirmed: summary.profile || null,
+        suggestions: [
+          ...new Set(
+            ads
+              .filter((ad) => ad.status === "active")
+              .map((ad) => ad.title)
+              .filter(Boolean),
+          ),
+        ].slice(0, 4),
+      },
+      liveMoney: {
+        wallet: summary.balance
+          ? {
+              realRub: summary.balance.real,
+              bonusRub: summary.balance.bonus,
+              observedAt: job.observed?.balance,
+            }
+          : null,
+        advance: summary.advance
+          ? { rub: summary.advance.rub, observedAt: job.observed?.advance }
+          : null,
+        days: summary.stats?.accountDaily || [],
+        coverage: { complete: summary.stats?.accountDaily?.length === 14 },
+      },
+      mediaCoverage: {
+        source: messengerMedia.assets.size
+          ? summary.media
+            ? "mixed"
+            : "official-messenger"
+          : summary.media
+            ? "historical"
+            : "unavailable",
+        avatarSource: messengerMedia.avatar
+          ? "official-messenger"
+          : summary.media?.avatarUrl
+            ? "historical"
+            : "unavailable",
+        thumbnailAds: Object.keys(messengerMedia.thumbs).length,
+        galleryComplete: false,
+        observedAt:
+          messengerMedia.avatar?.observedAt ||
+          Object.values(messengerMedia.thumbs)[0]?.observedAt ||
+          summary.media?.observedAt,
+      },
+      subject: "",
+      readAt: job.updatedAt,
+      catalogAt: job.observed?.ads ? Date.parse(job.observed.ads) : null,
+      chatsAt: job.observed?.chats ? Date.parse(job.observed.chats) : null,
+      ads: ads.map((ad) => ({
+        ...ad,
+        description: ad.description || historicalText.get(ad.id) || null,
+        photos: summary.media?.adPhotos?.[ad.id]?.length
+          ? summary.media.adPhotos[ad.id]
+          : messengerMedia.thumbs[ad.id]
+            ? [`/api/cabinet/media?key=${messengerMedia.thumbs[ad.id].key}`]
+            : [],
+        photoCoverage: summary.media?.adPhotos?.[ad.id]?.length
+          ? { kind: "historical-gallery", complete: false }
+          : messengerMedia.thumbs[ad.id]
+            ? {
+                kind: "messenger-thumbnail",
+                complete: false,
+                reportedCount: messengerMedia.thumbs[ad.id].reportedCount,
+                observedAt: messengerMedia.thumbs[ad.id].observedAt,
+              }
+            : { kind: "unavailable", complete: false },
+      })),
+      chats: this.records("chats")
+        .map(({ ownedMedia, ...chat }) => chat)
+        .sort((a, b) => b.lastAt - a.lastAt),
+      daily: [],
+      importStatus: this.summary(),
+    };
+  }
+  chat(token, id) {
+    const identity = this.identify(token);
+    if (!identity) return own("unauthorized", 401);
+    if (identity.mustChangePassword) return own("password_change_required", 403);
+    if (
+      typeof id !== "string" ||
+      !this.one("SELECT id FROM items WHERE kind='chats' AND parent='' AND id=?", id)
+    )
+      return own("not_found", 404);
+    return { messages: this.records("messages", id).sort((a, b) => a.at - b.at) };
+  }
+}

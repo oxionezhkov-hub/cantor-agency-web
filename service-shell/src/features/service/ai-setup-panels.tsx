@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { CalendarDays, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { ServiceDatePicker, ServiceSelect } from "./service-controls.tsx";
 import { timeOptions } from "./ads-options.ts";
 import {
@@ -14,8 +14,8 @@ import { useDemoCrm } from "./demo-crm-store.ts";
 import { DiagnosticSection } from "./crm-ui.tsx";
 import { freeWindows } from "./lead-workflow.ts";
 import type { ReplyMode } from "./communication.ts";
-import { tutorFacts } from "./ai-manager-client.ts";
-import { useTutorProfile } from "./tutor-profile-store.ts";
+import { readAiSettings } from "./ai-manager-client.ts";
+import { getPreviewData } from "./preview-data.ts";
 
 const modes: { value: ReplyMode; label: string; description: string }[] = [
   {
@@ -35,13 +35,7 @@ const modes: { value: ReplyMode; label: string; description: string }[] = [
   },
 ];
 
-export function AiReplySetup({
-  onCalendar,
-  onTest,
-}: {
-  onCalendar: () => void;
-  onTest: () => void;
-}) {
+export function AiReplySetup({ onTest }: { onTest: () => void }) {
   const { mode } = useAiSetup();
   return (
     <div className="aim-setup">
@@ -53,6 +47,7 @@ export function AiReplySetup({
               type="radio"
               name="ai-reply-mode"
               checked={mode === value}
+              disabled={!readAiSettings()}
               onChange={() => changeAiSetup((setup) => ({ ...setup, mode: value }))}
             />
             <span>
@@ -62,43 +57,50 @@ export function AiReplySetup({
           </label>
         ))}
       </fieldset>
-      <p>Другой режим можно выбрать в меню отдельного диалога. Отправка в Авито отключена.</p>
+      <p>
+        Другой режим можно выбрать в меню отдельного диалога. Автоматическая отправка в Авито
+        отключена.
+      </p>
       <div className="aim-setup-actions">
-        <button type="button" className="st-button" onClick={onCalendar}>
-          <CalendarDays size={16} /> Календарь диагностик
-        </button>
         <button type="button" className="st-button" onClick={onTest}>
           Открыть тестовый чат
         </button>
       </div>
-      <p>Изменения настроек, окна и ответы действуют до обновления страницы.</p>
+      {getPreviewData()?.workspaceId && <p>Изменения настроек сохраняются автоматически.</p>}
     </div>
   );
 }
 
 export function ProfileFacts() {
-  const facts = tutorFacts(useTutorProfile());
+  const facts = getPreviewData()?.profileFacts;
+  const confirmed = facts?.confirmed;
   return (
-    <section className="aim-profile-facts" aria-label="Данные профиля преподавателя">
-      <div className="aim-setup-heading">
-        <strong>Данные из профиля репетитора</strong>
-        <Link className="st-button" to="/" search={{ section: "acc", focus: "tutor" }}>
-          Открыть профиль
-        </Link>
-      </div>
-      {facts.length ? (
+    <section className="aim-profile-facts" aria-label="Подтверждённые данные профиля">
+      <strong>Подтверждённые данные профиля Авито</strong>
+      {confirmed ? (
         <dl>
-          {facts.map(({ key, label, value }) => (
-            <div key={key}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
+          <div>
+            <dt>Имя профиля</dt>
+            <dd>{confirmed.displayName}</dd>
+          </div>
+          <div>
+            <dt>Профиль Авито</dt>
+            <dd>{confirmed.profileUrl}</dd>
+          </div>
         </dl>
       ) : (
-        <p>В профиле пока нет заполненных полей.</p>
+        <p>Данные профиля пока недоступны.</p>
       )}
-      <p>ИИ использует данные из профиля отдельно. Ваши записи в базе знаний имеют приоритет.</p>
+      {Boolean(facts?.suggestions.length) && (
+        <details>
+          <summary>Подсказки из объявлений · требуют проверки</summary>
+          <ul>
+            {facts?.suggestions.map((title) => (
+              <li key={title}>{title}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }
@@ -144,7 +146,7 @@ export function DiagnosticWindows() {
         windows: saveDiagnosticWindow(setup.windows, window, checkedAt),
       }));
       setEditing("");
-      setNotice("Окно сохранено в текущей вкладке.");
+      setNotice("Окно добавлено в список.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить окно.");
     }
@@ -169,7 +171,7 @@ export function DiagnosticWindows() {
           onChange={setTime}
           options={timeOptions}
         />
-        <button type="submit" className="st-button">
+        <button type="submit" className="st-button" disabled={windows.length >= 120 && !editing}>
           <Plus size={16} />
           {editing ? "Сохранить окно" : "Добавить окно"}
         </button>
@@ -228,7 +230,10 @@ export function DiagnosticWindows() {
         ))}
       </ul>
       {!windows.length && <p>Укажите время, которое можно предложить клиентам.</p>}
-      <DiagnosticSection />
+      <details className="aim-bookings">
+        <summary>Расписание и запись на диагностику</summary>
+        <DiagnosticSection />
+      </details>
     </div>
   );
 }
@@ -292,7 +297,7 @@ function QuestionEditor({ item }: { item: AiQuestion }) {
             Удалить вопрос
           </button>
         </div>
-        {saved && <p role="status">Ответ сохранён для следующих черновиков в этой вкладке.</p>}
+        {saved && <p role="status">Ответ будет учитываться в следующих черновиках.</p>}
       </form>
     </article>
   );
@@ -322,7 +327,11 @@ export function AiQuestions() {
             onChange={(event) => setQuestion(event.target.value)}
           />
         </label>
-        <button type="submit" className="st-button" disabled={!question.trim()}>
+        <button
+          type="submit"
+          className="st-button"
+          disabled={!question.trim() || questions.length >= 40}
+        >
           <Plus size={16} /> Добавить вопрос
         </button>
       </form>

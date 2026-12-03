@@ -27,11 +27,11 @@ import {
 } from "lucide-react";
 import { Avatar } from "./contact-avatar.tsx";
 import { AiManager } from "./ai-manager";
+import { queueAiQuestion, useAiSetup } from "./ai-setup-store.ts";
 import { AI_REVIEW_MARKER } from "./ai-setup-model.ts";
-import { queueAiQuestion, readAiSetup, useAiSetup } from "./ai-setup-store.ts";
-import { generateAi } from "./ai-manager-client";
+import { generateAi, loadAiSettings, readAiSettings } from "./ai-manager-client";
 import { ads, windows } from "./data.ts";
-import { changeDemoCrm, readDemoCrm, useDemoCrm } from "./demo-crm-store.ts";
+import { changeDemoCrm, useDemoCrm } from "./demo-crm-store.ts";
 import { DiagnosticSection, PaymentsSection } from "./crm-ui.tsx";
 import { CrmBoard } from "./crm-board.tsx";
 import { StageControl, NoteEditor, AnchoredPanel } from "./workbench-controls.tsx";
@@ -100,13 +100,15 @@ export function LeadWorkspace({
   const { state, storageError } = useDemoCrm();
   const activeAdapter =
     adapter ??
-    (getPreviewData()
-      ? liveReadOnlyAdapter
-      : import.meta.env.VITE_SERVICE_PREVIEW === "true" &&
-          (state.workspaceId === "cantor-demo-anna" ||
-            (state.workspaceId === "cantor-elena-dobrynina" && Boolean(getPreviewData())))
-        ? createExampleAdapter(state.workspaceId)
-        : disconnectedAdapter);
+    (getPreviewData()?.workspaceId === state.workspaceId
+      ? createExampleAdapter(state.workspaceId)
+      : getPreviewData()
+        ? liveReadOnlyAdapter
+        : import.meta.env.VITE_SERVICE_PREVIEW === "true" &&
+            (state.workspaceId === "cantor-demo-anna" ||
+              (state.workspaceId === "cantor-elena-dobrynina" && Boolean(getPreviewData())))
+          ? createExampleAdapter(state.workspaceId)
+          : disconnectedAdapter);
   const [, refreshReplyState] = useState(0);
   const [startPanel, setStartPanel] = useState<Panel>("conversation");
   const [moveError, setMoveError] = useState("");
@@ -341,6 +343,7 @@ export function LeadWorkspace({
                 <button
                   type="button"
                   key={lead.id}
+                  data-comment-anchor={`lead-${lead.id}`}
                   aria-label={`Открыть обращение: ${lead.name}`}
                   aria-current={selected?.id === lead.id ? "true" : undefined}
                   className={`workbench-contact ${selected?.id === lead.id ? "selected" : ""} ${lead.unreadCount ? "unread" : ""} ${waiting.waiting ? "needs-reply" : reminder ? "needs-reminder" : ""}`}
@@ -464,6 +467,8 @@ function ContactChat({
     lead.draft ?? (lead.aiProposal?.status === "ready" ? lead.aiProposal.text : ""),
   );
   const [generating, setGenerating] = useState(false);
+  const latestDraft = useRef(text);
+  latestDraft.current = text;
   const [editing, setEditing] = useState(false);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [attachment, setAttachment] = useState<{
@@ -552,15 +557,13 @@ function ContactChat({
   }
 
   const reviewOriginal = useRef<string | null>(null);
-  const setup = useAiSetup();
-  const livePreview = Boolean(getPreviewData());
-  const lastQuestion = messages.filter((message) => message.author !== "system").at(-1);
-  const canQueue =
-    livePreview && lastQuestion?.author === "client" && Boolean(lastQuestion.text.trim());
-  const [aiNotice, setAiNotice] = useState("");
-  const [generatedForReview, setGeneratedForReview] = useState(false);
-  const mode = lead.mode ?? setup.mode,
-    ai = mode !== "manual" || generatedForReview;
+  const aiSetup = useAiSetup();
+  const managedAi = Boolean(getPreviewData()?.workspaceId);
+  useEffect(() => {
+    if (managedAi) void loadAiSettings().catch(() => {});
+  }, [managedAi]);
+  const mode = lead.mode ?? aiSetup.mode,
+    ai = mode !== "manual";
   const popup = useRef<HTMLDivElement>(null),
     messageBox = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
@@ -733,8 +736,8 @@ function ContactChat({
       setError(e instanceof Error ? e.message : "Не удалось закрыть обращение");
     }
   }
-  const configuredWindows = livePreview ? setup.windows : windows;
-  const slots = freeWindows(state, configuredWindows, now),
+  const activeWindows = managedAi ? aiSetup.windows : windows;
+  const slots = freeWindows(state, activeWindows, now),
     chosen = slots.find((s) => s.id === slotId) ?? slots[0];
   const menus: [Panel, string][] = [
     ["conversation", "Переписка"],
@@ -781,11 +784,9 @@ function ContactChat({
           onClick={async () => {
             setGenerating(true);
             setError("");
-            setAiNotice("");
             try {
-              if (livePreview && text.trim())
+              if (managedAi && text.trim())
                 throw Error("Скопируйте или очистите текущий черновик перед генерацией.");
-              const existingDraft = readDemoCrm().leads.find(({ id }) => id === lead.id)?.draft;
               const forMessage = messages.at(-1)?.id;
               const draft = await generateAi(
                 messages
@@ -799,27 +800,26 @@ function ContactChat({
                   .map((f) => `${f.original} → ${f.corrected}`)
                   .join("\n"),
               );
-              if (forMessage !== conversationMessages(readDemoCrm(), lead.id).at(-1)?.id)
+              if (
+                forMessage !==
+                conversationMessages((await import("./demo-crm-store")).readDemoCrm(), lead.id).at(
+                  -1,
+                )?.id
+              )
                 throw Error("Появилось новое сообщение. Подготовьте ответ заново.");
               if (draft === AI_REVIEW_MARKER) {
-                if (canQueue && lastQuestion) {
-                  queueAiQuestion(lastQuestion.text, {
-                    leadId: lead.id,
-                    messageId: lastQuestion.id,
-                  });
-                  setAiNotice("Вопрос добавлен в «ИИ-менеджер → Вопросы».");
+                const question = messages.filter((message) => message.author !== "system").at(-1);
+                if (question?.author === "client" && question.text.trim()) {
+                  queueAiQuestion(question.text, { leadId: lead.id, messageId: question.id });
+                  setError("Вопрос передан в ИИ-менеджер → Вопросы.");
                 } else {
-                  setAiNotice("Для ответа нужно уточнение преподавателя.");
+                  setError("Для ответа нужны сведения преподавателя.");
                 }
                 return;
               }
-              if (
-                livePreview &&
-                readDemoCrm().leads.find(({ id }) => id === lead.id)?.draft !== existingDraft
-              )
-                throw Error("Черновик изменился во время генерации. Ваш текст сохранён.");
-              if (livePreview) setGeneratedForReview(true);
-              else patch({ mode: "ai_approval" });
+              if (managedAi && latestDraft.current !== text)
+                throw Error("Ваш текст изменился во время генерации и остался в редакторе.");
+              if (!managedAi) patch({ mode: "ai_approval" });
               change(draft);
               setEditing(false);
               setPanel("conversation");
@@ -857,7 +857,7 @@ function ContactChat({
             }}
           />
           <span className={mode === "manual" ? "sr-only" : "reply-mode"} data-testid="reply-mode">
-            {mode === "ai_auto" && livePreview ? "ИИ · автосимуляция" : MODE_LABELS[mode]}
+            {managedAi && mode === "ai_auto" ? "ИИ · автосимуляция" : MODE_LABELS[mode]}
           </span>
         </div>
         <button
@@ -949,38 +949,21 @@ function ContactChat({
             >
               {lead.closedAt ? "Вернуть в работу" : "Закрыть обращение"}
             </button>
-            {canQueue && lastQuestion ? (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  queueAiQuestion(lastQuestion.text, {
-                    leadId: lead.id,
-                    messageId: lastQuestion.id,
-                  });
-                  setAiNotice("Вопрос добавлен в «ИИ-менеджер → Вопросы».");
-                  setMenu(false);
-                }}
-              >
-                Добавить вопрос в ИИ-менеджер
-              </button>
-            ) : null}
             <hr />
             <span className="menu-label">Режим ответа</span>
-            {livePreview && lead.mode ? (
+            {managedAi && lead.mode && (
               <button
                 type="button"
                 role="menuitemradio"
                 aria-checked={false}
                 onClick={() => {
                   patch({ mode: undefined });
-                  setGeneratedForReview(false);
                   setMenu(false);
                 }}
               >
                 По настройке ИИ-менеджера
               </button>
-            ) : null}
+            )}
             {(Object.keys(MODE_LABELS) as ReplyMode[]).map((m) => (
               <button
                 type="button"
@@ -989,23 +972,17 @@ function ContactChat({
                 key={m}
                 onClick={() => {
                   patch({ mode: m });
-                  setGeneratedForReview(false);
                   setEditing(false);
                   setMenu(false);
                 }}
               >
-                {m === "ai_auto" && livePreview ? "ИИ · автосимуляция" : MODE_LABELS[m]}
+                {MODE_LABELS[m]}
                 {mode === m ? <Check size={14} /> : null}
               </button>
             ))}
           </div>
         ) : null}
       </header>
-      {aiNotice ? (
-        <p className="crm-success" role="status">
-          {aiNotice}
-        </p>
-      ) : null}
       {closing ? (
         <form className="close-contact-form" onSubmit={close}>
           <label>
@@ -1069,7 +1046,9 @@ function ContactChat({
                       >
                         <Reply size={13} />
                       </button>
-                      {m.author === "manager" && adapter.edit ? (
+                      {m.author === "manager" &&
+                      adapter.edit &&
+                      (!getPreviewData()?.workspaceId || m.delivery === "local") ? (
                         <button
                           type="button"
                           className="message-quote"
@@ -1152,10 +1131,10 @@ function ContactChat({
                       try {
                         change(
                           invitationFor(
-                            readDemoCrm(),
+                            state,
                             lead.id,
                             chosen,
-                            livePreview ? readAiSetup().windows : windows,
+                            managedAi ? (readAiSettings()?.diagnosticWindows ?? []) : windows,
                             Date.now(),
                           ),
                         );
@@ -1309,7 +1288,7 @@ function ContactChat({
                         type="button"
                         className="send-control"
                         aria-label="Одобрить и отправить"
-                        title={livePreview ? "Отправка в Авито отключена" : "Одобрить и отправить"}
+                        title="Одобрить и отправить"
                         disabled={!text.trim() || sending}
                         onClick={() => void send()}
                       >

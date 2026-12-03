@@ -73,11 +73,11 @@ export function useTutorMaterials() {
   const isProtected = Boolean(snapshot);
   const state = useSyncExternalStore(
     subscribe,
-    () => (isProtected ? protectedWorkspace : local),
+    () => (snapshot?.workspaceId ? empty : isProtected ? protectedWorkspace : local),
     () => empty,
   );
   useEffect(() => {
-    if (isProtected && !loaded) void refreshTutorMaterials();
+    if (isProtected && !getPreviewData()?.workspaceId && !loaded) void refreshTutorMaterials();
   }, [isProtected]);
   const portrait: TutorMaterial[] = snapshot?.tutorAvatarUrl
     ? [

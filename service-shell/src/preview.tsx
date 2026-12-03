@@ -7,7 +7,10 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { PreviewAccess } from "@/features/service/PreviewAccess";
+import { AdminAccess } from "@/features/cabinet-admin/AdminAccess";
+import { OwnerChecklist } from "@/features/cabinet-admin/OwnerChecklist";
+import { CommentQueue } from "@/features/comments/CommentQueue";
+import { CabinetAccess } from "@/features/cabinet-admin/CabinetAccess";
 import { validateServiceSearch } from "@/features/service/sections";
 import "./styles.css";
 
@@ -20,9 +23,37 @@ const indexRoute = createRoute({
 });
 export function Preview() {
   const { section, focus, view } = indexRoute.useSearch();
-  return <PreviewAccess section={section ?? "today"} focus={focus} view={view} />;
+  return <CabinetAccess section={section ?? "today"} focus={focus} view={view} />;
 }
-const router = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin",
+  component: AdminAccess,
+});
+const adminChecklistRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/checklist",
+  component: () => <AdminAccess checklist={<OwnerChecklist />} />,
+});
+const adminCommentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/comments",
+  component: () => <AdminAccess comments={<CommentQueue />} />,
+});
+const cabinetRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cabinet",
+  component: () => <CabinetAccess entry section="today" />,
+});
+const router = createRouter({
+  routeTree: rootRoute.addChildren([
+    indexRoute,
+    adminRoute,
+    adminChecklistRoute,
+    adminCommentsRoute,
+    cabinetRoute,
+  ]),
+});
 const target = document.getElementById("root");
 if (!target) throw new Error("Preview root is missing");
 createRoot(target).render(

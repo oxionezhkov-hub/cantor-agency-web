@@ -143,3 +143,37 @@ test("template edits retain long untouched paragraphs and reject near-total shor
     502,
   );
 });
+
+test("named cabinets use separate limits and only their own guided inputs", async () => {
+  const keys = [];
+  const topics = [];
+  const named = {
+    CAMPAIGN_LIMIT: {
+      limit: async ({ key }) => {
+        keys.push(key);
+        return { success: true };
+      },
+    },
+    AI: {
+      run: async (_model, payload) => {
+        const topic = JSON.parse(payload.messages[1].content).request;
+        topics.push(topic);
+        return { response: { title: topic, text: "Занятия онлайн.", cities: [], price: null } };
+      },
+    },
+  };
+  const drafts = [
+    { workspaceId: "111111111111", topic: "Геометрия" },
+    { workspaceId: "222222222222", topic: "Биология" },
+  ];
+  for (const { workspaceId, topic } of drafts) {
+    const data = { action: "draft", request: topic, template: false, examples: [] };
+    const response = await campaignSuggestion(request(data, false), named, { workspaceId });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).draft.title, topic);
+  }
+  assert.deepEqual(keys, ["cabinet:111111111111", "cabinet:222222222222"]);
+  assert.deepEqual(topics, ["Геометрия", "Биология"]);
+  const absent = await campaignSuggestion(request({ action: "image" }, false), {}, drafts[0]);
+  assert.equal(absent.status, 503);
+});

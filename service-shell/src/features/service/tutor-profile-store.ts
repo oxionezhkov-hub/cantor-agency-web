@@ -34,7 +34,7 @@ export function useTutorProfileEditor() {
 
   async function save(profile: TutorProfile) {
     const snapshot = getPreviewData();
-    if (scope !== (snapshot ?? sampleScope)) return false;
+    if (scope !== (snapshot ?? sampleScope) || snapshot?.workspaceId) return false;
     if (snapshot) {
       const result = await fetch("/api/demo/tutor-profile", {
         method: "PUT",
