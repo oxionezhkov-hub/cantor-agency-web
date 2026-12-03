@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { TutorProfilePage } from "../service/tutor-profile.tsx";
 import { LiveFreshness } from "../service/LiveFreshness";
 import { AvitoAudit } from "./AvitoAudit";
@@ -173,7 +174,6 @@ export function CabinetPage({ focus }: { focus?: string }) {
     [reviewOpen, setReviewOpen] = useState(false),
     [name, setName] = useState(sampleCabinet.tutor),
     [zone, setZone] = useState("moscow"),
-    [mode, setMode] = useState("manual"),
     [apiOpen, setApiOpen] = useState(false),
     [accountId, setAccountId] = useState(
       (getPreviewData() as { accountId?: string } | null)?.accountId ?? "",
@@ -426,19 +426,10 @@ export function CabinetPage({ focus }: { focus?: string }) {
               <h3>Ответы ученикам</h3>
               <p>Режим для новых диалогов</p>
             </div>
-            <ServiceSelect
-              label="Режим ответов"
-              value={mode}
-              onChange={(v) => {
-                setMode(v);
-                setNotice("Режим для новых диалогов выбран");
-              }}
-              options={[
-                { value: "manual", label: "Вручную" },
-                { value: "approval", label: "ИИ по согласованию" },
-                { value: "auto", label: "ИИ автоматически" },
-              ]}
-            />
+            <Link to="/" search={{ section: "chats", view: "ai" }} className="st-button">
+              Настроить ИИ-менеджер
+              <ChevronRight size={15} aria-hidden="true" />
+            </Link>
           </section>
         </>
       )}
