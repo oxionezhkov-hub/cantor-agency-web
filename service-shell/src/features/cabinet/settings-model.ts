@@ -1,5 +1,6 @@
 export const SETTINGS_PAGES = [
   { id: "cabinet", label: "Кабинет" },
+  { id: "tutor", label: "О преподавателе" },
   { id: "notifications", label: "Уведомления" },
   { id: "tariff", label: "Тариф" },
   { id: "support", label: "Поддержка" },

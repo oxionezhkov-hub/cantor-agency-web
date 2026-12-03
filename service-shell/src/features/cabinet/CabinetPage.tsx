@@ -1,3 +1,4 @@
+import { TutorProfilePage } from "../service/tutor-profile.tsx";
 import { LiveFreshness } from "../service/LiveFreshness";
 import { AvitoAudit } from "./AvitoAudit";
 import { useState, type ReactNode } from "react";
@@ -263,6 +264,7 @@ export function CabinetPage({ focus }: { focus?: string }) {
           </button>
         </div>
       )}
+      {tab === "tutor" && <TutorProfilePage />}
       {tab === "cabinet" && (
         <>
           <section className="st-card">
