@@ -1,5 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, LogOut, Plus, RefreshCw } from "lucide-react";
+import {
+  ArrowRight,
+  ClipboardList,
+  LayoutPanelTop,
+  LogOut,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  UsersRound,
+} from "lucide-react";
 import { cabinetReason, cabinetRequest } from "./client";
 import "./cabinet-admin.css";
 
@@ -69,17 +78,19 @@ function LinkButton({ href, children }: { href: string; children: ReactNode }) {
 export function AdminAccess({
   comments,
   checklist,
+  staff,
 }: {
   comments?: ReactNode;
   checklist?: ReactNode;
+  staff?: ReactNode;
 }) {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [signedIn, setSignedIn] = useState<"owner" | "staff" | false | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    cabinetRequest("/api/admin/session", undefined, controller.signal)
-      .then(() => setSignedIn(true))
+    cabinetRequest<{ role: "owner" | "staff" }>("/api/admin/session", undefined, controller.signal)
+      .then(({ role }) => setSignedIn(role === "owner" || role === "staff" ? role : false))
       .catch(() => {
         if (!controller.signal.aborted) setSignedIn(false);
       });
@@ -92,7 +103,7 @@ export function AdminAccess({
     const form = new FormData(event.currentTarget);
     try {
       await cabinetRequest("/api/admin/login", { password: form.get("password") });
-      setSignedIn(true);
+      setSignedIn("owner");
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -125,45 +136,64 @@ export function AdminAccess({
         </form>
       </main>
     );
+  const owner = signedIn === "owner";
   return (
-    <main className="cabinet-admin">
+    <div className="cabinet-admin">
       <header className="cabinet-top">
-        <a href="/admin" className="cabinet-brand">
-          Cantor
-        </a>
-        <nav aria-label="Разделы админки">
-          <a aria-current={!comments && !checklist ? "page" : undefined} href="/admin">
-            Кабинеты
+        <div className="cabinet-top-inner">
+          <a href="/admin" className="cabinet-brand">
+            Cantor
           </a>
-          <a aria-current={checklist ? "page" : undefined} href="/admin/checklist">
-            План проверок
-          </a>
-          <a aria-current={comments ? "page" : undefined} href="/admin/comments">
-            Комментарии
-          </a>
-        </nav>
-        <button
-          className="cabinet-button quiet"
-          onClick={() => {
-            cabinetRequest("/api/admin/logout", {})
-              .then(() => setSignedIn(false))
-              .catch((e) => setError(e.message));
-          }}
-        >
-          <LogOut size={16} /> Выйти
-        </button>
+          <nav aria-label="Разделы админки">
+            <a aria-current={!comments && !checklist && !staff ? "page" : undefined} href="/admin">
+              <LayoutPanelTop size={16} aria-hidden="true" /> Кабинеты
+            </a>
+            <a aria-current={checklist ? "page" : undefined} href="/admin/checklist">
+              <ClipboardList size={16} aria-hidden="true" /> План проверок
+            </a>
+            <a aria-current={comments ? "page" : undefined} href="/admin/comments">
+              <MessageSquare size={16} aria-hidden="true" /> Комментарии
+            </a>
+            {owner && (
+              <a aria-current={staff ? "page" : undefined} href="/admin/staff">
+                <UsersRound size={16} aria-hidden="true" /> Сотрудники
+              </a>
+            )}
+          </nav>
+          <button
+            type="button"
+            className="cabinet-button quiet cabinet-top-logout"
+            onClick={() => {
+              cabinetRequest("/api/admin/logout", {})
+                .then(() => setSignedIn(false))
+                .catch((e) => setError(e.message));
+            }}
+          >
+            <LogOut size={16} aria-hidden="true" /> Выйти
+          </button>
+        </div>
       </header>
-      {error && (
-        <p className="cabinet-error" role="alert">
-          {error}
-        </p>
-      )}
-      {comments || checklist || <Cabinets />}
-    </main>
+      <main className="cabinet-admin-content">
+        {error && (
+          <p className="cabinet-error" role="alert">
+            {error}
+          </p>
+        )}
+        {staff ? (
+          owner ? (
+            staff
+          ) : (
+            <p role="status">Управление сотрудниками доступно владельцу.</p>
+          )
+        ) : (
+          comments || checklist || <Cabinets owner={owner} />
+        )}
+      </main>
+    </div>
   );
 }
 
-function Cabinets() {
+function Cabinets({ owner }: { owner: boolean }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [unlinked, setUnlinked] = useState<UnlinkedProject[]>([]);
   const [archived, setArchived] = useState<ArchivedProject[]>([]);
@@ -281,18 +311,20 @@ function Cabinets() {
           <h1>Кабинеты Авито</h1>
           <p>Подключения, ход загрузки и доступ сотрудников</p>
         </div>
-        <button
-          className="cabinet-button primary"
-          disabled={busy}
-          onClick={() => {
-            setAdding(!adding);
-            setSelected(null);
-            setError("");
-            setIssued(null);
-          }}
-        >
-          <Plus size={17} /> Подключить кабинет
-        </button>
+        {owner && (
+          <button
+            className="cabinet-button primary"
+            disabled={busy}
+            onClick={() => {
+              setAdding(!adding);
+              setSelected(null);
+              setError("");
+              setIssued(null);
+            }}
+          >
+            <Plus size={17} /> Подключить кабинет
+          </button>
+        )}
       </div>
       {error && (
         <p className="cabinet-error" role="alert">
@@ -305,7 +337,9 @@ function Cabinets() {
           {loading ? (
             <p role="status">Загружаем подключения…</p>
           ) : !accounts.length ? (
-            <p>Добавьте первое подключение к Авито.</p>
+            <p>
+              {owner ? "Добавьте первое подключение к Авито." : "Доступных кабинетов пока нет."}
+            </p>
           ) : (
             <ul className="cabinet-accounts">
               {accounts.map((account) => (
@@ -421,22 +455,30 @@ function Cabinets() {
                 <p role="status">Загружаем кабинет…</p>
               ) : !job ? (
                 <>
-                  <p>
-                    При активации Cantor создаст отдельный кабинет и загрузит объявления, диалоги и
-                    переписки в фоне.
-                  </p>
-                  <button
-                    className="cabinet-button primary"
-                    disabled={busy || !selected.configured || selected.activationAllowed === false}
-                    onClick={() =>
-                      void action(async () => {
-                        await cabinetRequest(`${endpoint}/activate`, {});
-                        await loadDetails(endpoint!);
-                      })
-                    }
-                  >
-                    Активировать кабинет
-                  </button>
+                  {owner ? (
+                    <p>
+                      При активации Cantor создаст отдельный кабинет и загрузит объявления, диалоги
+                      и переписки в фоне.
+                    </p>
+                  ) : (
+                    <p>Кабинет ожидает активации владельцем.</p>
+                  )}
+                  {owner && (
+                    <button
+                      className="cabinet-button primary"
+                      disabled={
+                        busy || !selected.configured || selected.activationAllowed === false
+                      }
+                      onClick={() =>
+                        void action(async () => {
+                          await cabinetRequest(`${endpoint}/activate`, {});
+                          await loadDetails(endpoint!);
+                        })
+                      }
+                    >
+                      Активировать кабинет
+                    </button>
+                  )}
                   {selected.activationAllowed === false && (
                     <p>Подключение есть. Активация пока недоступна.</p>
                   )}
@@ -516,122 +558,129 @@ function Cabinets() {
                       <RefreshCw size={16} /> Продолжить загрузку
                     </button>
                   )}
-                  <div className="cabinet-access-title">
-                    <h3>Ссылки доступа</h3>
-                  </div>
-                  <p>
-                    Именная ссылка работает до отзыва. Доступ получает каждый, у кого есть ссылка.
-                  </p>
-                  <ul className="cabinet-people">
-                    {details.accessLinks.map((link) => (
-                      <li key={link.id}>
-                        <div>
-                          <strong>{link.name}</strong>
-                          <small>{link.revokedAt ? "Ссылка отозвана" : "Ссылка активна"}</small>
-                        </div>
-                        <div className="cabinet-row-actions">
-                          <button
-                            className="cabinet-button quiet"
-                            disabled={busy}
-                            onClick={() =>
-                              void action(async () => {
-                                setIssued(
-                                  await cabinetRequest(`${endpoint}/reissue-link`, {
-                                    linkId: link.id,
-                                  }),
-                                );
-                                await loadDetails(endpoint!);
-                              })
-                            }
-                          >
-                            Выпустить заново
-                          </button>
-                          {!link.revokedAt && (
-                            <button
-                              className="cabinet-button quiet danger"
-                              disabled={busy}
-                              onClick={() =>
-                                void action(async () => {
-                                  await cabinetRequest(`${endpoint}/revoke-link`, {
-                                    linkId: link.id,
-                                  });
-                                  setIssued(null);
-                                  await loadDetails(endpoint!);
-                                })
-                              }
-                            >
-                              Отозвать
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                    {details.legacy
-                      .filter(({ revokedAt }) => !revokedAt)
-                      .map((employee) => (
-                        <li key={employee.id}>
-                          <div>
-                            <strong>{employee.name}</strong>
-                            <small>Ранее выданный доступ</small>
-                          </div>
-                          <button
-                            className="cabinet-button quiet danger"
-                            disabled={busy}
-                            onClick={() =>
-                              void action(async () => {
-                                await cabinetRequest(`${endpoint}/revoke`, {
-                                  employeeId: employee.id,
-                                });
-                                await loadDetails(endpoint!);
-                              })
-                            }
-                          >
-                            Отозвать
-                          </button>
-                        </li>
-                      ))}
-                  </ul>
-                  <form
-                    className="cabinet-form owner-checklist-add"
-                    onSubmit={(event) => void addLink(event)}
-                  >
-                    <label>
-                      Имя сотрудника
-                      <input name="name" required maxLength={120} />
-                    </label>
-                    <button className="cabinet-button primary" disabled={busy}>
-                      <Plus size={16} /> Создать ссылку
-                    </button>
-                  </form>
-                  {issued && (
-                    <div className="cabinet-invite" role="status">
-                      <strong>{issued.link.name}</strong>
-                      <p>После закрытия ссылку можно только выпустить заново.</p>
-                      <div className="owner-checklist-links">
-                        <button
-                          type="button"
-                          className="cabinet-button primary"
-                          disabled={busy}
-                          onClick={() => {
-                            const link = new URL(loginPath!, location.origin);
-                            link.hash = new URLSearchParams({ access: issued.token }).toString();
-                            navigator.clipboard
-                              .writeText(link.href)
-                              .then(() => setCopied(true))
-                              .catch(() => setError("Не удалось скопировать ссылку."));
-                          }}
-                        >
-                          {copied ? "Скопировано" : "Скопировать ссылку"}
-                        </button>
-                        <button
-                          type="button"
-                          className="cabinet-button quiet"
-                          onClick={() => setIssued(null)}
-                        >
-                          Закрыть
-                        </button>
+                  {owner && (
+                    <>
+                      <div className="cabinet-access-title">
+                        <h3>Ссылки доступа</h3>
                       </div>
-                    </div>
+                      <p>
+                        Именная ссылка работает до отзыва. Доступ получает каждый, у кого есть
+                        ссылка.
+                      </p>
+                      <ul className="cabinet-people">
+                        {details.accessLinks.map((link) => (
+                          <li key={link.id}>
+                            <div>
+                              <strong>{link.name}</strong>
+                              <small>{link.revokedAt ? "Ссылка отозвана" : "Ссылка активна"}</small>
+                            </div>
+                            <div className="cabinet-row-actions">
+                              <button
+                                className="cabinet-button quiet"
+                                disabled={busy}
+                                onClick={() =>
+                                  void action(async () => {
+                                    setIssued(
+                                      await cabinetRequest(`${endpoint}/reissue-link`, {
+                                        linkId: link.id,
+                                      }),
+                                    );
+                                    await loadDetails(endpoint!);
+                                  })
+                                }
+                              >
+                                Выпустить заново
+                              </button>
+                              {!link.revokedAt && (
+                                <button
+                                  className="cabinet-button quiet danger"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void action(async () => {
+                                      await cabinetRequest(`${endpoint}/revoke-link`, {
+                                        linkId: link.id,
+                                      });
+                                      setIssued(null);
+                                      await loadDetails(endpoint!);
+                                    })
+                                  }
+                                >
+                                  Отозвать
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                        {details.legacy
+                          .filter(({ revokedAt }) => !revokedAt)
+                          .map((employee) => (
+                            <li key={employee.id}>
+                              <div>
+                                <strong>{employee.name}</strong>
+                                <small>Ранее выданный доступ</small>
+                              </div>
+                              <button
+                                className="cabinet-button quiet danger"
+                                disabled={busy}
+                                onClick={() =>
+                                  void action(async () => {
+                                    await cabinetRequest(`${endpoint}/revoke`, {
+                                      employeeId: employee.id,
+                                    });
+                                    await loadDetails(endpoint!);
+                                  })
+                                }
+                              >
+                                Отозвать
+                              </button>
+                            </li>
+                          ))}
+                      </ul>
+                      <form
+                        className="cabinet-form owner-checklist-add"
+                        onSubmit={(event) => void addLink(event)}
+                      >
+                        <label>
+                          Имя сотрудника
+                          <input name="name" required maxLength={120} />
+                        </label>
+                        <button className="cabinet-button primary" disabled={busy}>
+                          <Plus size={16} /> Создать ссылку
+                        </button>
+                      </form>
+                      {issued && (
+                        <div className="cabinet-invite" role="status">
+                          <strong>{issued.link.name}</strong>
+                          <p>После закрытия ссылку можно только выпустить заново.</p>
+                          <div className="owner-checklist-links">
+                            <button
+                              type="button"
+                              className="cabinet-button primary"
+                              disabled={busy}
+                              onClick={() => {
+                                const link = new URL(loginPath!, location.origin);
+                                link.hash = new URLSearchParams({
+                                  access: issued.token,
+                                }).toString();
+                                navigator.clipboard
+                                  .writeText(link.href)
+                                  .then(() => setCopied(true))
+                                  .catch(() => setError("Не удалось скопировать ссылку."));
+                              }}
+                            >
+                              {copied ? "Скопировано" : "Скопировать ссылку"}
+                            </button>
+                            <button
+                              type="button"
+                              className="cabinet-button quiet"
+                              onClick={() => setIssued(null)}
+                            >
+                              Закрыть
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </>
               )}

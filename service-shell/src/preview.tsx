@@ -7,6 +7,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { StaffPermissions } from "@/features/cabinet-admin/StaffPermissions";
 import { AdminAccess } from "@/features/cabinet-admin/AdminAccess";
 import { OwnerChecklist } from "@/features/cabinet-admin/OwnerChecklist";
 import { CommentQueue } from "@/features/comments/CommentQueue";
@@ -41,6 +42,11 @@ const adminCommentsRoute = createRoute({
   path: "/admin/comments",
   component: () => <AdminAccess comments={<CommentQueue />} />,
 });
+const adminStaffRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/staff",
+  component: () => <AdminAccess staff={<StaffPermissions />} />,
+});
 const cabinetRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cabinet",
@@ -57,6 +63,7 @@ const router = createRouter({
     adminRoute,
     adminChecklistRoute,
     adminCommentsRoute,
+    adminStaffRoute,
     cabinetRoute,
     staffRoute,
   ]),
