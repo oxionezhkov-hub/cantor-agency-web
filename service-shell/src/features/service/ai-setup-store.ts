@@ -1,31 +1,27 @@
-import { useSyncExternalStore } from "react";
 import { addQuestion, EMPTY_AI_SETUP, type AiQuestion, type AiSetup } from "./ai-setup-model.ts";
-import { getPreviewData, PREVIEW_EVENT } from "./preview-data.ts";
+import { readAiSettings, updateAiSettings, useAiSettings } from "./ai-manager-client.ts";
 
-const sampleScope = {};
-const setups = new WeakMap<object, AiSetup>();
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener(PREVIEW_EVENT, listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener(PREVIEW_EVENT, listener);
+function setup(settings: ReturnType<typeof readAiSettings>): AiSetup {
+  if (!settings) return EMPTY_AI_SETUP;
+  return {
+    mode: settings.mode ?? "manual",
+    windows: settings.diagnosticWindows ?? [],
+    questions: settings.questions ?? [],
   };
 }
 
-export function readAiSetup() {
-  return setups.get(getPreviewData() ?? sampleScope) ?? EMPTY_AI_SETUP;
-}
-
 export function useAiSetup() {
-  return useSyncExternalStore(subscribe, readAiSetup, () => EMPTY_AI_SETUP);
+  return setup(useAiSettings());
 }
 
 export function changeAiSetup(update: (current: AiSetup) => AiSetup) {
-  setups.set(getPreviewData() ?? sampleScope, update(readAiSetup()));
-  listeners.forEach((listener) => listener());
+  const previous = setup(readAiSettings());
+  const next = update(previous);
+  updateAiSettings({
+    ...(next.mode !== previous.mode ? { mode: next.mode } : {}),
+    ...(next.windows !== previous.windows ? { diagnosticWindows: next.windows } : {}),
+    ...(next.questions !== previous.questions ? { questions: next.questions } : {}),
+  });
 }
 
 export function queueAiQuestion(question: string, source?: AiQuestion["source"]) {

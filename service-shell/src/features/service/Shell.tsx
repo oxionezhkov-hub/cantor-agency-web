@@ -1,3 +1,4 @@
+import { StaffCabinetSwitcher, type StaffCabinetSwitcherProps } from "./StaffCabinetSwitcher";
 import { SidebarFunds } from "./SidebarFunds";
 import { SETTINGS_PAGES, settingsPage } from "../cabinet/settings-model";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -7,6 +8,7 @@ import {
   ArrowUpRight,
   BookOpen,
   ChartNoAxesCombined,
+  ChevronDown,
   CircleHelp,
   LayoutDashboard,
   Menu,
@@ -16,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { CabinetPage } from "@/features/cabinet/CabinetPage";
+import { CommenterProvider } from "@/features/comments/Commenter";
 import { balanceRows, blockRows } from "@/features/cabinet/rules";
 import { sampleCabinet } from "@/features/cabinet/sample";
 import { ads, dialogs, windows, PHOTO_SLOTS } from "./data.ts";
@@ -48,10 +51,14 @@ export function Shell({
   section,
   focus,
   view,
+  testSession,
+  staffSwitcher,
 }: {
   section: SectionId;
   focus?: string;
   view?: "crm" | "ai";
+  staffSwitcher?: StaffCabinetSwitcherProps;
+  testSession?: { logout: () => void; loading: boolean; error: string };
 }) {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -136,8 +143,47 @@ export function Shell({
   marks.today = marks.stats + marks.ads + marks.chats;
   const selected = SECTIONS.find((item) => item.id === section)!;
 
-  return (
-    <div className="service-layout">
+  const profileCard = (
+    <button
+      type="button"
+      className={`workspace-profile${staffSwitcher && mobileMenuOpen ? " workspace-profile-mobile-open" : ""}`}
+      aria-label={staffSwitcher ? "Переключить кабинет" : "Открыть настройки кабинета"}
+      onClick={
+        staffSwitcher
+          ? undefined
+          : () => navigate({ to: "/", search: { section: "acc", focus: "cabinet" } })
+      }
+    >
+      <span className="profile-avatar">
+        {tutorAvatarUrl ? (
+          <img
+            src={tutorAvatarUrl}
+            alt=""
+            style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+          />
+        ) : getPreviewData() ? (
+          getPreviewData()
+            ?.tutor.split(/\s+/)
+            .slice(0, 2)
+            .map((part) => part[0])
+            .join("")
+            .toUpperCase()
+        ) : (
+          "АС"
+        )}
+      </span>
+      <span>
+        <strong>{sampleCabinet.tutor}</strong>
+        <small>{sampleCabinet.subject}</small>
+      </span>
+      {staffSwitcher && (
+        <ChevronDown size={16} className="staff-cabinet-chevron" aria-hidden="true" />
+      )}
+    </button>
+  );
+
+  const layout = (
+    <div className="service-layout" data-comment-anchor="shell-layout">
       <a className="skip-link" href="#service-content">
         Перейти к содержимому
       </a>
@@ -164,30 +210,11 @@ export function Shell({
             {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
         </div>
-        <button
-          type="button"
-          className="workspace-profile"
-          aria-label="Открыть настройки кабинета"
-          onClick={() => navigate({ to: "/", search: { section: "acc", focus: "cabinet" } })}
-        >
-          <span className="profile-avatar">
-            {tutorAvatarUrl ? (
-              <img
-                src={tutorAvatarUrl}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
-              />
-            ) : getPreviewData() ? (
-              "ЕД"
-            ) : (
-              "АС"
-            )}
-          </span>
-          <div>
-            <strong>{sampleCabinet.tutor}</strong>
-            <small>{sampleCabinet.subject}</small>
-          </div>
-        </button>
+        {staffSwitcher ? (
+          <StaffCabinetSwitcher {...staffSwitcher}>{profileCard}</StaffCabinetSwitcher>
+        ) : (
+          profileCard
+        )}
         <SidebarFunds mobileOpen={mobileMenuOpen} onNavigate={() => setMobileMenuOpen(false)} />
         <nav
           ref={navRef}
@@ -209,6 +236,7 @@ export function Shell({
                 <button
                   type="button"
                   className={`service-nav-item ${item.id === section ? "active" : ""}`}
+                  data-comment-anchor={`navigation-${item.id}`}
                   aria-current={item.id === section ? "page" : undefined}
                   onClick={() => {
                     if (!["chats", "stats", "ads", "acc"].includes(item.id))
@@ -348,10 +376,15 @@ export function Shell({
                 <KnowledgeSection focus={focus} />
               </Suspense>
             ) : null}
-            {section === "acc" ? <CabinetPage focus={focus} /> : null}
+            {section === "acc" ? <CabinetPage focus={focus} session={testSession} /> : null}
           </div>
         </main>
       </div>
     </div>
+  );
+  return testSession ? (
+    <CommenterProvider location={{ section, focus, view }}>{layout}</CommenterProvider>
+  ) : (
+    layout
   );
 }

@@ -21,8 +21,10 @@ export function liveListingFields(a: PreviewAd, traffic: PreviewTraffic | null) 
     price: a.price ?? NaN,
     status: listingStatus(a.status),
     source: a.source || ("cantor" as const),
-    photos: (a.photos || []).map(
-      (_, i) => `/api/demo/image?adId=${encodeURIComponent(a.id)}&index=${i}`,
+    photos: (a.photos || []).map((photo, i) =>
+      photo.startsWith("/api/cabinet/media?key=")
+        ? photo
+        : `/api/demo/image?adId=${encodeURIComponent(a.id)}&index=${i}`,
     ),
     shows: traffic?.shows ?? NaN,
     views: traffic?.views ?? NaN,

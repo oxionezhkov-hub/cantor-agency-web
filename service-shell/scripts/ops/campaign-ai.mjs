@@ -1,11 +1,12 @@
 import { passwordAuthorized, sessionAuthorized } from "./demo-session.mjs";
 const TEXT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
-export async function campaignSuggestion(request, env) {
+export async function campaignSuggestion(request, env, identity = null) {
   const headers = { "cache-control": "no-store, private", "x-content-type-options": "nosniff" };
   const reply = (message, status) => Response.json({ message }, { status, headers });
   if (request.method !== "POST") return reply("Метод недоступен", 405);
   if (
+    !identity &&
     !(await passwordAuthorized(request, env.DEMO_PASSWORD_SHA256)) &&
     !(await sessionAuthorized(request, env.DEMO_PASSWORD_SHA256))
   )
@@ -14,6 +15,7 @@ export async function campaignSuggestion(request, env) {
     return reply("Запрос должен идти из сервиса", 403);
   if (!env.AI || !env.CAMPAIGN_LIMIT)
     return reply("Текстовая модель пока не подключена. Можно заполнить предложение вручную.", 503);
+  const limitKey = identity ? `cabinet:${identity.workspaceId}` : "campaign-preview";
   const reader = request.body?.getReader();
   if (!reader) return reply("Нет данных для генерации", 400);
   let chunks = [],
@@ -41,7 +43,7 @@ export async function campaignSuggestion(request, env) {
     return reply("Некорректные данные", 400);
   }
   if (input?.action === "draft" || input?.action === "image") {
-    return guidedCampaign(input, env, headers, reply);
+    return guidedCampaign(input, env, headers, reply, limitKey);
   }
   if (
     !input ||
@@ -51,7 +53,7 @@ export async function campaignSuggestion(request, env) {
     !(input.facts + input.text).trim()
   )
     return reply("Проверьте описание и число вариантов", 400);
-  const { success } = await env.CAMPAIGN_LIMIT.limit({ key: "campaign-preview" });
+  const { success } = await env.CAMPAIGN_LIMIT.limit({ key: limitKey });
   if (!success) return reply("Слишком много запросов. Повторите через минуту.", 429);
   try {
     const result = await env.AI.run(TEXT_MODEL, {
@@ -99,7 +101,7 @@ export async function campaignSuggestion(request, env) {
   }
 }
 
-async function guidedCampaign(input, env, headers, reply) {
+async function guidedCampaign(input, env, headers, reply, limitKey) {
   const bounded = (value, limit) => typeof value === "string" && value.length <= limit;
   const image = input.action === "image";
   const valid = image
@@ -121,14 +123,14 @@ async function guidedCampaign(input, env, headers, reply) {
       ) &&
       (input.template ? input.examples.length === 1 : input.request.trim());
   if (!valid) return reply("Проверьте данные для генерации.", 400);
-  const limit = await env.CAMPAIGN_LIMIT.limit({ key: "campaign-preview" });
+  const limit = await env.CAMPAIGN_LIMIT.limit({ key: limitKey });
   if (!limit.success) return reply("Слишком много запросов. Повторите через минуту.", 429);
   try {
     if (image) {
       const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
         steps: 4,
         prompt:
-          "An elegant editorial graphic backdrop for a premium Russian language tutor advertisement, horizontal 4:3 composition. " +
+          "An elegant editorial graphic backdrop for a tutor advertisement, horizontal 4:3 composition. " +
           (input.style === "green"
             ? "Deep muted forest green matte paper, subtle warm cream accents at the outer edges. "
             : "Warm ivory paper, subtle sage and forest-green accents at the outer edges. ") +
