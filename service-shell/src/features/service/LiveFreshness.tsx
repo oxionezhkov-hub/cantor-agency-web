@@ -57,6 +57,7 @@ export function LiveFreshness() {
   const job = p?.importStatus;
   const namedSources = [
     ["ads", "Объявления"],
+    ["media", "Аватар и фотографии"],
     ["ad-metrics", "Показы и просмотры"],
     ["autoload", "Автозагрузка"],
     ["chats", "Диалоги"],
@@ -131,10 +132,13 @@ export function LiveFreshness() {
           <div className="st-freshness-sources">
             {named
               ? namedSources.map(([id, label]) => {
-                  const observedAt = job?.observed?.[id];
+                  const media = id === "media" ? p?.mediaCoverage : undefined;
+                  const observedAt = media?.observedAt ?? job?.observed?.[id];
                   const issue = job?.unavailable?.[id];
                   const coverage = job?.coverage?.[id];
-                  const partial = coverage?.complete === false;
+                  const partial =
+                    coverage?.complete === false ||
+                    Boolean(media && media.galleryComplete === false);
                   const current = running && job?.phase === id;
                   return (
                     <section className="st-freshness-source" key={id} aria-label={label}>
@@ -166,6 +170,21 @@ export function LiveFreshness() {
                         <p>
                           Дни со статистикой: {coverage.processed} из {coverage.total}
                         </p>
+                      )}
+                      {id === "media" && (
+                        <>
+                          <p>
+                            {p?.tutorAvatarUrl
+                              ? "Аватар подтверждён."
+                              : "Подтверждённый аватар не найден."}
+                          </p>
+                          <p>
+                            Объявлений с изображениями:{" "}
+                            {p?.ads.filter(({ photos }) => photos?.length).length ?? 0}
+                            {media?.galleryComplete === false &&
+                              ". Полнота галерей не подтверждена."}
+                          </p>
+                        </>
                       )}
                       {issue && <p>{cabinetReason(issue)}</p>}
                     </section>
