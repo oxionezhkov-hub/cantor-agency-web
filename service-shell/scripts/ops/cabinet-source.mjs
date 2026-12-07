@@ -177,8 +177,10 @@ export async function readBalance(env, token, userId) {
 export async function readListingStatistics(env, token, userId, adIds, now = Date.now()) {
   const from = new Date(now + 3 * 3600000 - 14 * 86400000).toISOString().slice(0, 10);
   const to = new Date(now + 3 * 3600000 - 86400000).toISOString().slice(0, 10);
+  // The official statistics route accepts 1,000 listing IDs per request.
+  const limit = 1000;
   const requested = new Set(
-    adIds.filter((id) => /^\d+$/.test(id) && Number.isSafeInteger(Number(id))).slice(0, 500),
+    adIds.filter((id) => /^\d+$/.test(id) && Number.isSafeInteger(Number(id))).slice(0, limit),
   );
   if (!requested.size) return { from, to, items: [] };
   const data = await official(env, `/stats/v2/accounts/${userId}/items`, {
@@ -190,7 +192,7 @@ export async function readListingStatistics(env, token, userId, adIds, now = Dat
       grouping: "item",
       metrics: ["impressions", "views", "contacts", "allSpending"],
       filter: { itemIDs: [...requested].map(Number) },
-      limit: 500,
+      limit,
       offset: 0,
     }),
   });

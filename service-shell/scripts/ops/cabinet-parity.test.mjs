@@ -45,6 +45,41 @@ test("listing metrics only cover requested cabinet ids and preserve missing vers
   }
 });
 
+test("listing statistics include the saved catalog above the old 500-item cutoff", async () => {
+  const prior = globalThis.fetch;
+  globalThis.fetch = async (_, options) => {
+    const query = JSON.parse(options.body);
+    assert.equal(query.limit, 1000);
+    assert.equal(query.filter.itemIDs.at(-1), 528);
+    return Response.json({
+      result: {
+        groupings: [
+          {
+            id: 528,
+            metrics: [
+              { slug: "impressions", value: 9 },
+              { slug: "views", value: 0 },
+            ],
+          },
+        ],
+      },
+    });
+  };
+  try {
+    const result = await readListingStatistics(
+      { CABINET_SOURCE_MODE: "avito" },
+      { value: "synthetic" },
+      "201",
+      Array.from({ length: 528 }, (_, index) => String(index + 1)),
+    );
+    assert.deepEqual(result.items, [
+      { adId: "528", shows: 9, views: 0, contacts: null, spendRub: null },
+    ]);
+  } finally {
+    globalThis.fetch = prior;
+  }
+});
+
 test("linked table matches the saved Avito account and sanitizes feed statistics", async () => {
   const records = {
     "feed:project-one": {
