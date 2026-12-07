@@ -89,6 +89,11 @@ export function StaffAccess() {
               </li>
             ))}
           </ul>
+          {session.admin && (
+            <a className="cabinet-button" href="/admin">
+              Открыть админку
+            </a>
+          )}
           <button
             className="cabinet-button"
             type="button"
