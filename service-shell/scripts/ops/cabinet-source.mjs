@@ -1,8 +1,7 @@
 import { observedMessengerMedia } from "./cabinet-messenger-media.mjs";
 const origin = "https://api.avito.ru";
 export const PAGE_SIZE = 25;
-export const MAX_PAGES = 20;
-export const MAX_JOB_STEPS = 400;
+export const IMPORT_STEPS_PER_BATCH = 400;
 const text = (v, length) => (typeof v === "string" ? v.slice(0, length) : "");
 const date = (value) => {
   const numeric = typeof value === "number" || /^\d+$/.test(String(value)) ? Number(value) : NaN;
@@ -154,18 +153,23 @@ export async function readStatistics(env, token, userId, now = Date.now()) {
     }),
   });
   if (!Array.isArray(data.result?.groupings)) throw new SourceError("unexpected_source_response");
-  const accountDaily = data.result.groupings.slice(0, 14).flatMap((group) => {
-    const millis = date(group.id);
-    if (!millis) return [];
-    const day = new Date(millis).toISOString().slice(0, 10);
-    if (day < dateFrom || day > dateTo) return [];
-    const fields = Object.fromEntries(
-      (group.metrics || []).map(({ slug, value }) => [slug, value]),
-    );
-    const { impressions, views, contacts, allSpending } = fields;
-    if (![impressions, views, contacts, allSpending].every(Number.isFinite)) return [];
-    return [{ date: day, shows: impressions, views, contacts, spendRub: allSpending / 100 }];
-  });
+  const rowsByDay = new Map(
+    data.result.groupings.flatMap((group) => {
+      const millis = date(group.id);
+      if (!millis) return [];
+      const day = new Date(millis).toISOString().slice(0, 10);
+      if (day < dateFrom || day > dateTo) return [];
+      const fields = Object.fromEntries(
+        (group.metrics || []).map(({ slug, value }) => [slug, value]),
+      );
+      const { impressions, views, contacts, allSpending } = fields;
+      if (![impressions, views, contacts, allSpending].every(Number.isFinite)) return [];
+      return [
+        [day, { date: day, shows: impressions, views, contacts, spendRub: allSpending / 100 }],
+      ];
+    }),
+  );
+  const accountDaily = [...rowsByDay.values()].sort((a, b) => a.date.localeCompare(b.date));
   return { accountDaily, defaultPeriod: { from: dateFrom, to: dateTo } };
 }
 export async function readBalance(env, token, userId) {
@@ -234,7 +238,11 @@ export async function readPage(env, token, userId, phase, page, chatId) {
       options,
     );
     const list = rows(data, "resources");
-    return { more: list.length === PAGE_SIZE, items: list.map(ad).filter((item) => item.id) };
+    const items = list
+      .filter((entry) => entry && typeof entry === "object")
+      .map(ad)
+      .filter((item) => item.id);
+    return { more: list.length >= PAGE_SIZE, items, skipped: list.length - items.length };
   }
   if (phase === "chats") {
     const data = await official(
@@ -243,17 +251,17 @@ export async function readPage(env, token, userId, phase, page, chatId) {
       options,
     );
     const list = rows(data, "chats");
-    return {
-      more: list.length === PAGE_SIZE,
-      items: (
-        await Promise.all(
-          list.map(async (entry) => ({
+    const items = (
+      await Promise.all(
+        list
+          .filter((entry) => entry && typeof entry === "object")
+          .map(async (entry) => ({
             ...chat(entry, userId),
             ownedMedia: await observedMessengerMedia(entry, userId),
           })),
-        )
-      ).filter((entry) => entry.id && entry.lastAt),
-    };
+      )
+    ).filter((entry) => entry.id && entry.lastAt);
+    return { more: list.length >= PAGE_SIZE, items, skipped: list.length - items.length };
   }
   if (phase === "messages" && id(chatId)) {
     const data = await official(
@@ -262,10 +270,10 @@ export async function readPage(env, token, userId, phase, page, chatId) {
       options,
     );
     const list = rows(data, "messages");
-    return {
-      more: list.length === PAGE_SIZE,
-      items: list.map((entry) => message(entry, userId)).filter((entry) => entry.id && entry.at),
-    };
+    const items = list
+      .map((entry) => message(entry, userId))
+      .filter((entry) => entry.id && entry.at);
+    return { more: list.length >= PAGE_SIZE, items, skipped: list.length - items.length };
   }
   throw new SourceError("unknown_import_phase");
 }

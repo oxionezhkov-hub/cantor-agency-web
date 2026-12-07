@@ -74,7 +74,10 @@ export type CabinetImportStatus = {
   error?: string | null;
   observed?: Record<string, string>;
   unavailable?: Record<string, string>;
-  coverage?: Record<string, { complete: boolean; pages?: number }>;
+  coverage?: Record<
+    string,
+    { complete: boolean; pages?: number; processed?: number; total?: number }
+  >;
   autoAt?: number | null;
 };
 export type PreviewSnapshot = {

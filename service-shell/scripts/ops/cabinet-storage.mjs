@@ -4,6 +4,7 @@ import {
   projectTutorProfile,
   savedLegacyTutorProfile,
 } from "./cabinet-tutor-context.mjs";
+import { messageContinuation } from "./cabinet-import-progress.mjs";
 import { STAFF_SCHEMA, staffCommand } from "./staff-storage.mjs";
 import { projectMessengerMedia } from "./cabinet-messenger-media.mjs";
 import { readLinkedFeed } from "./cabinet-linked-feed.mjs";
@@ -26,8 +27,8 @@ import {
 import {
   checkConnection,
   getToken,
-  MAX_JOB_STEPS,
-  MAX_PAGES,
+  IMPORT_STEPS_PER_BATCH,
+  PAGE_SIZE,
   readAdvance,
   readBalance,
   readPage,
@@ -340,25 +341,26 @@ export class CabinetStorage extends DurableObject {
       return { cabinet: this.summary(), replayed: true };
     }
     const nextAt = Date.now() + 250;
-    const historyCoverage = previous.coverage?.messages ?? {
-      complete: previous.status === "ready",
-    };
     this.storeJob({
       ...previous,
       mode: "refresh",
-      coverage: { ...previous.coverage, messages: historyCoverage },
       status: "queued",
       phase: "profile",
       page: 0,
       steps: 0,
       attempts: 0,
       error: null,
+      unavailable: {},
       nextAt,
-      partial: !historyCoverage.complete,
+      partial: false,
       autoAt: null,
       chatId: "",
-      summaryAttempted: false,
-      fingerprint: null,
+      pageGaps: false,
+      fingerprints: [],
+      messageResume: null,
+      messageCompleteHead: null,
+      legacyCompleteMessages:
+        previous.legacyCompleteMessages ?? previous.coverage?.messages?.complete ?? false,
     });
     await this.ctx.storage.setAlarm(nextAt);
     return { cabinet: this.summary(), replayed: false };
@@ -470,13 +472,67 @@ export class CabinetStorage extends DurableObject {
       );
     return this.cachedToken;
   }
-  getNextChat(after) {
-    return (
-      this.one(
-        "SELECT id FROM items WHERE kind='chats' AND parent='' AND id>? ORDER BY id LIMIT 1",
-        after,
-      )?.id || ""
+  pendingChats(after = "", count = false) {
+    const query = `FROM items c
+       WHERE c.kind='chats' AND c.parent='' AND c.id>?
+       AND NOT EXISTS (
+         SELECT 1 FROM items marker
+         WHERE marker.kind='message-coverage' AND marker.parent='' AND marker.id=c.id
+         AND json_extract(marker.value,'$.lastMessageId') IS json_extract(c.value,'$.lastMessageId')
+         AND json_extract(marker.value,'$.lastAt') IS json_extract(c.value,'$.lastAt')
+       )`;
+    return count
+      ? this.one(`SELECT COUNT(*) AS total ${query}`, after)?.total || 0
+      : this.one(`SELECT c.id ${query} ORDER BY c.id LIMIT 1`, after)?.id || "";
+  }
+  finishMessages(job) {
+    const total =
+      this.one("SELECT COUNT(*) AS total FROM items WHERE kind='chats' AND parent=''")?.total || 0;
+    const completeChats = total - this.pendingChats("", true);
+    const complete = job.coverage?.chats?.complete === true && completeChats === total;
+    job.coverage = { ...job.coverage, messages: { complete, processed: completeChats, total } };
+    if (!complete) job.partial = true;
+    job.legacyCompleteMessages = false;
+    job.phase = "done";
+  }
+  savedMessageEdges(chatId) {
+    const count =
+      this.one("SELECT COUNT(*) AS total FROM items WHERE kind='messages' AND parent=?", chatId)
+        ?.total || 0;
+    if (!count) return null;
+    const head = this.one(
+      `SELECT id FROM items WHERE kind='messages' AND parent=?
+      ORDER BY json_extract(value,'$.at') DESC,id DESC LIMIT 1`,
+      chatId,
+    )?.id;
+    const tail = this.one(
+      `SELECT id FROM items WHERE kind='messages' AND parent=?
+      ORDER BY json_extract(value,'$.at'),id LIMIT 1`,
+      chatId,
+    )?.id;
+    return { count, head, tail };
+  }
+  continueMessage(job, batch) {
+    if (job.pageGaps) return batch.more ? { page: job.page + 1, resume: null } : null;
+    const marker = this.one(
+      "SELECT value FROM items WHERE kind='message-coverage' AND parent='' AND id=?",
+      job.chatId,
     );
+    const stored = marker && JSON.parse(marker.value);
+    const saved = !stored && job.page === 0 ? this.savedMessageEdges(job.chatId) : null;
+    const completeHead =
+      stored?.lastMessageId ||
+      (job.legacyCompleteMessages ? job.messageCompleteHead || saved?.head : null);
+    if (job.legacyCompleteMessages) job.messageCompleteHead = completeHead;
+    return messageContinuation({
+      page: job.page,
+      items: batch.items,
+      pageSize: PAGE_SIZE,
+      resume: job.messageResume,
+      saved,
+      completeHead,
+      more: batch.more,
+    });
   }
   async alarm() {
     const job = this.job();
@@ -539,14 +595,25 @@ export class CabinetStorage extends DurableObject {
             }
           });
         } else if (value || phase === "autoload") this.storeSummaryItem(phase, value);
+        if (phase === "stats") {
+          const processed = value.accountDaily.length;
+          job.coverage = {
+            ...job.coverage,
+            stats: { complete: processed === 14, processed, total: 14 },
+          };
+          if (processed !== 14) job.partial = true;
+        }
         this.advanceSummary(job);
       } else {
         const batch = await readPage(this.env, token, userId, job.phase, job.page, job.chatId);
         this.ctx.storage.transactionSync(() => {
           const parent = job.phase === "messages" ? job.chatId : "";
           const fingerprint = batch.items.map(({ id }) => id).join(",");
-          const repeated = job.page > 0 && fingerprint && fingerprint === job.fingerprint;
-          if (repeated) job.partial = true;
+          const fingerprints = job.fingerprints || [];
+          const previousPage = job.page;
+          const repeated = job.page > 0 && fingerprint && fingerprints.includes(fingerprint);
+          job.pageGaps ||= Boolean(repeated || batch.skipped);
+          const nextMessage = parent && !repeated ? this.continueMessage(job, batch) : null;
           for (const entry of batch.items) {
             this.sql.exec(
               "INSERT INTO items VALUES (?,?,?,?) ON CONFLICT(kind,parent,id) DO UPDATE SET value=excluded.value",
@@ -556,24 +623,23 @@ export class CabinetStorage extends DurableObject {
               encode(entry),
             );
           }
-          this.advance(job, repeated ? { more: false, repeated: true } : batch);
-          job.fingerprint = job.page > 0 ? fingerprint : null;
+          if (parent) {
+            job.messageResume = nextMessage?.resume ?? null;
+            if (nextMessage) job.page = nextMessage.page;
+            else this.advance(job, { more: false });
+          } else this.advance(job, repeated ? { more: false } : batch);
+          job.fingerprints =
+            job.page > previousPage ? [...fingerprints.slice(-7), fingerprint] : [];
         });
       }
       if (phase !== "media") job.observed = { ...job.observed, [phase]: nowIso() };
-      if (job.unavailable) delete job.unavailable[phase];
+      if (job.unavailable && phase !== "messages") delete job.unavailable[phase];
       job.steps++;
       job.attempts = 0;
       job.error = null;
-      if (job.steps >= MAX_JOB_STEPS && job.phase !== "done") {
-        job.partial = true;
-        job.phase = "done";
-      }
-      if (job.phase === "done" && job.mode !== "refresh") {
-        job.coverage = { ...job.coverage, messages: { complete: !job.partial } };
-      }
       job.status = job.phase === "done" ? (job.partial ? "partial" : "ready") : "running";
-      job.nextAt = job.phase === "done" ? null : Date.now() + 3000;
+      const wait = job.steps % IMPORT_STEPS_PER_BATCH === 0 ? 60_000 : 3_000;
+      job.nextAt = job.phase === "done" ? null : Date.now() + wait;
     } catch (error) {
       if ([401, 403].includes(error.status)) this.cachedToken = null;
       job.attempts++;
@@ -601,13 +667,22 @@ export class CabinetStorage extends DurableObject {
       const retryAfter = numericDelay || Date.parse(error.retryAfter) - Date.now() || 0;
       const delay = Math.min(3600000, Math.max(retryAfter, 10000 * 2 ** (job.attempts - 1)));
       const terminal = job.attempts >= 5 || job.error === "avito_account_mismatch";
-      if (terminal && readSections.includes(job.phase)) {
+      if (terminal && [...readSections, "ads", "chats", "messages"].includes(job.phase)) {
         job.partial = true;
         const skipped = job.phase;
         const errors = { ...job.unavailable, [skipped]: job.error };
         job.unavailable = errors;
         job.attempts = 0;
-        this.advanceSummary(job);
+        if (readSections.includes(skipped)) {
+          if (skipped === "stats") {
+            job.coverage = { ...job.coverage, stats: { complete: false } };
+          }
+          this.advanceSummary(job);
+        } else {
+          job.pageGaps = true;
+          this.advance(job, { more: false });
+          job.fingerprints = [];
+        }
         job.status = job.phase === "done" ? "partial" : "running";
         job.nextAt = job.phase === "done" ? null : Date.now() + delay;
       } else {
@@ -647,33 +722,53 @@ export class CabinetStorage extends DurableObject {
     else this.finishSummary(job);
   }
   advance(job, batch) {
-    const maxPages = job.mode === "refresh" ? 4 : MAX_PAGES;
-    if (batch.more && job.page + 1 < maxPages) {
+    if (batch.more) {
       job.page++;
       return;
     }
-    if (batch.more) job.partial = true;
-    if (job.phase === "ads" || job.phase === "chats") {
-      job.coverage = {
-        ...job.coverage,
-        [job.phase]: { complete: !batch.more && !batch.repeated, pages: job.page + 1 },
-      };
+    const phase = job.phase;
+    const complete = !job.pageGaps;
+    if (!complete) job.partial = true;
+    if (phase === "ads" || phase === "chats") {
+      job.coverage = { ...job.coverage, [phase]: { complete, pages: job.page + 1 } };
+    } else if (complete) {
+      const row = this.one(
+        "SELECT value FROM items WHERE kind='chats' AND parent='' AND id=?",
+        job.chatId,
+      );
+      if (row) {
+        const { lastAt, lastMessageId } = JSON.parse(row.value);
+        if (
+          !lastMessageId ||
+          this.one(
+            "SELECT id FROM items WHERE kind='messages' AND parent=? AND id=?",
+            job.chatId,
+            lastMessageId,
+          )
+        ) {
+          this.sql.exec(
+            "INSERT OR REPLACE INTO items VALUES ('message-coverage','',?,?)",
+            job.chatId,
+            encode({ lastAt, lastMessageId }),
+          );
+        } else job.partial = true;
+      }
     }
     job.page = 0;
-    if (job.phase === "ads") {
-      job.phase = "chats";
-      return;
+    job.pageGaps = false;
+    if (phase === "ads") job.phase = "chats";
+    else if (phase === "chats") job.phase = "stats";
+    else {
+      job.messageResume = null;
+      job.messageCompleteHead = null;
+      job.chatId = this.pendingChats(job.chatId);
+      if (!job.chatId) this.finishMessages(job);
     }
-    job.chatId = this.getNextChat(job.chatId);
-    if (job.phase === "chats") {
-      job.phase = "stats";
-      return;
-    }
-    job.phase = job.chatId ? "messages" : job.summaryAttempted ? "done" : "stats";
   }
   finishSummary(job) {
-    job.summaryAttempted = true;
-    job.phase = job.chatId && job.mode !== "refresh" ? "messages" : "done";
+    job.chatId = this.pendingChats();
+    if (job.chatId) job.phase = "messages";
+    else this.finishMessages(job);
   }
   async createAccessLink(name) {
     if (!this.job()) return own("cabinet_not_found", 404);

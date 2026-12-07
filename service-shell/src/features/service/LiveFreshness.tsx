@@ -133,7 +133,9 @@ export function LiveFreshness() {
               ? namedSources.map(([id, label]) => {
                   const observedAt = job?.observed?.[id];
                   const issue = job?.unavailable?.[id];
-                  const partial = job?.coverage?.[id]?.complete === false;
+                  const coverage = job?.coverage?.[id];
+                  const partial = coverage?.complete === false;
+                  const current = running && job?.phase === id;
                   return (
                     <section className="st-freshness-source" key={id} aria-label={label}>
                       <div className="st-freshness-source-heading">
@@ -141,16 +143,30 @@ export function LiveFreshness() {
                         <span
                           className={`st-freshness-badge ${issue || partial ? "warn" : observedAt ? "ok" : ""}`}
                         >
-                          {issue
-                            ? "Ошибка проверки"
-                            : partial
-                              ? "Частично"
-                              : observedAt
-                                ? "Проверено"
-                                : "Нет новой проверки"}
+                          {current
+                            ? "Загрузка"
+                            : issue
+                              ? "Ошибка проверки"
+                              : partial
+                                ? "Частично"
+                                : observedAt
+                                  ? "Проверено"
+                                  : "Нет новой проверки"}
                         </span>
                       </div>
                       {observedAt && <p>Успешная проверка: {date(observedAt)}</p>}
+                      {id === "messages" &&
+                        coverage?.processed != null &&
+                        coverage.total != null && (
+                          <p>
+                            Проверено диалогов: {coverage.processed} из {coverage.total}
+                          </p>
+                        )}
+                      {id === "stats" && coverage?.processed != null && coverage.total != null && (
+                        <p>
+                          Дни со статистикой: {coverage.processed} из {coverage.total}
+                        </p>
+                      )}
                       {issue && <p>{cabinetReason(issue)}</p>}
                     </section>
                   );
