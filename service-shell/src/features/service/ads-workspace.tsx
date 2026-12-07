@@ -658,6 +658,13 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               Доступна миниатюра из диалога Авито. Полная галерея объявления не загружена.
             </p>
           ) : null}
+          {getPreviewData()?.ads.find((a) => a.id === edit.id)?.photoCoverage?.kind ===
+          "owned-feed-gallery" ? (
+            <p className="aw-notice">
+              Фотографии из исходной таблицы этого объявления. Состав опубликованной галереи Авито
+              не подтверждён.
+            </p>
+          ) : null}
           {notice && (
             <div className="aw-notice" role="status">
               {notice}
@@ -730,6 +737,16 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
                   value={edit.text}
                   onChange={(e) => setEdit({ ...edit, text: e.target.value })}
                 />
+                {getPreviewData()?.ads.some(
+                  (ad) =>
+                    ad.id === edit.id &&
+                    ad.description === edit.text &&
+                    ad.descriptionCoverage?.source === "linked-feed",
+                ) && (
+                  <small className="aw-metrics-period">
+                    Текст из связанной автозагрузки по ID объявления.
+                  </small>
+                )}
                 {candidate?.kind === "text" && suggestion}
               </div>
               <div className="aw-editor-meta">
@@ -1098,6 +1115,12 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
       </footer>
     </section>
   );
+  const sourceSnapshot = getPreviewData();
+  const metrics = sourceSnapshot?.adMetrics;
+  const metricCoverage = metrics?.items.filter(
+    ({ shows, views }) => shows != null && views != null,
+  ).length;
+  const linkedFeed = sourceSnapshot?.feed;
   return (
     <div className="aw">
       <div hidden={tab !== "offers"}>
@@ -1234,10 +1257,10 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               </div>
             )}
           </div>
-          {getPreviewData()?.workspaceId && (
+          {sourceSnapshot?.workspaceId && (
             <p className="aw-metrics-period">
-              {getPreviewData()?.adMetrics
-                ? `Статистика Авито: ${getPreviewData()!.adMetrics!.from} — ${getPreviewData()!.adMetrics!.to} · МСК. Прочерк означает, что Авито не вернуло показатель.`
+              {metrics
+                ? `${metrics.from} — ${metrics.to} · МСК. Показы и просмотры доступны для ${metricCoverage} из ${sourceSnapshot.ads.length} сохранённых объявлений. Прочерк означает, что показатель не получен.`
                 : "Статистика объявлений ещё не получена."}
             </p>
           )}
@@ -1492,28 +1515,29 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           <div className="aw-panel-heading">
             <h3>Таблица автозагрузки</h3>
           </div>
-          {getPreviewData()?.feed ? (
+          {linkedFeed ? (
             <>
-              <a
-                className="aw-btn"
-                href={getPreviewData()?.feed?.sheetUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <a className="aw-btn" href={linkedFeed.sheetUrl} target="_blank" rel="noreferrer">
                 <FileSpreadsheet size={15} /> Открыть Google Таблицу
               </a>
-              <p>{getPreviewData()?.feed?.tabs.join(", ") || "Вкладки не указаны"}</p>
-              {getPreviewData()?.feed?.builtAt && (
+              <p>{linkedFeed.tabs.join(", ") || "Вкладки не указаны"}</p>
+              <p>{linkedFeed.enabled ? "Автозагрузка включена" : "Автозагрузка выключена"}</p>
+              {linkedFeed.builtAt ? (
                 <p>
                   Последняя сборка{" "}
-                  {new Date(getPreviewData()!.feed!.builtAt!).toLocaleString("ru-RU", {
+                  {new Date(linkedFeed.builtAt).toLocaleString("ru-RU", {
                     timeZone: "Europe/Moscow",
                   })}{" "}
                   МСК
                 </p>
+              ) : (
+                <p>Дата последней сборки неизвестна.</p>
               )}
-              {getPreviewData()?.feed?.adCount != null && (
-                <p>Объявлений в сохранённой сборке: {getPreviewData()!.feed!.adCount}</p>
+              {linkedFeed.adCount != null && (
+                <p>Объявлений в сохранённой сборке: {linkedFeed.adCount}</p>
+              )}
+              {Boolean(linkedFeed.problems?.length) && (
+                <p>Ошибок в сохранённом отчёте: {linkedFeed.problems.length}</p>
               )}
             </>
           ) : (

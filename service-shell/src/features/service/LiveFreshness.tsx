@@ -57,6 +57,7 @@ export function LiveFreshness() {
   const job = p?.importStatus;
   const namedSources = [
     ["ads", "Объявления"],
+    ["media", "Аватар и фотографии"],
     ["ad-metrics", "Показы и просмотры"],
     ["autoload", "Автозагрузка"],
     ["chats", "Диалоги"],
@@ -131,9 +132,14 @@ export function LiveFreshness() {
           <div className="st-freshness-sources">
             {named
               ? namedSources.map(([id, label]) => {
-                  const observedAt = job?.observed?.[id];
+                  const media = id === "media" ? p?.mediaCoverage : undefined;
+                  const observedAt = media?.observedAt ?? job?.observed?.[id];
                   const issue = job?.unavailable?.[id];
-                  const partial = job?.coverage?.[id]?.complete === false;
+                  const coverage = job?.coverage?.[id];
+                  const partial =
+                    coverage?.complete === false ||
+                    Boolean(media && media.galleryComplete === false);
+                  const current = running && job?.phase === id;
                   return (
                     <section className="st-freshness-source" key={id} aria-label={label}>
                       <div className="st-freshness-source-heading">
@@ -141,16 +147,45 @@ export function LiveFreshness() {
                         <span
                           className={`st-freshness-badge ${issue || partial ? "warn" : observedAt ? "ok" : ""}`}
                         >
-                          {issue
-                            ? "Ошибка проверки"
-                            : partial
-                              ? "Частично"
-                              : observedAt
-                                ? "Проверено"
-                                : "Нет новой проверки"}
+                          {current
+                            ? "Загрузка"
+                            : issue
+                              ? "Ошибка проверки"
+                              : partial
+                                ? "Частично"
+                                : observedAt
+                                  ? "Проверено"
+                                  : "Нет новой проверки"}
                         </span>
                       </div>
                       {observedAt && <p>Успешная проверка: {date(observedAt)}</p>}
+                      {id === "messages" &&
+                        coverage?.processed != null &&
+                        coverage.total != null && (
+                          <p>
+                            Проверено диалогов: {coverage.processed} из {coverage.total}
+                          </p>
+                        )}
+                      {id === "stats" && coverage?.processed != null && coverage.total != null && (
+                        <p>
+                          Дни со статистикой: {coverage.processed} из {coverage.total}
+                        </p>
+                      )}
+                      {id === "media" && (
+                        <>
+                          <p>
+                            {p?.tutorAvatarUrl
+                              ? "Аватар подтверждён."
+                              : "Подтверждённый аватар не найден."}
+                          </p>
+                          <p>
+                            Объявлений с изображениями:{" "}
+                            {p?.ads.filter(({ photos }) => photos?.length).length ?? 0}
+                            {media?.galleryComplete === false &&
+                              ". Полнота галерей не подтверждена."}
+                          </p>
+                        </>
+                      )}
                       {issue && <p>{cabinetReason(issue)}</p>}
                     </section>
                   );

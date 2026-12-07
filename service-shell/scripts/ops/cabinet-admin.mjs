@@ -1,3 +1,6 @@
+import { readCabinetPortrait } from "./cabinet-portrait.mjs";
+import { cabinetProfilePatch } from "./cabinet-tutor-context.mjs";
+import { fetchOwnedFeedImage } from "./cabinet-owned-feed-media.mjs";
 import { fetchOwnedAvitoImage } from "./cabinet-messenger-media.mjs";
 import { aiManager } from "./ai-manager.mjs";
 import { normalizeCabinetAiSettings } from "./cabinet-ai-settings.mjs";
@@ -456,15 +459,34 @@ export async function cabinetApi(request, env) {
   const method = request.method;
   if (!env.CABINET_ADMIN) return fail("cabinet_unavailable", 503);
   if (!requestAllowed(request, url)) return fail("invalid_origin", 403);
+  const portrait = path.match(/^\/api\/admin\/cabinets\/([a-f0-9]{12})\/portrait$/);
+  if (portrait) {
+    if (!(await ownerAuthorized(request, env))) return fail("owner_required", 403);
+    const id = portrait[1];
+    if (
+      env.CABINET_MANAGED_ONLY === "enabled" &&
+      !(await activeTrackerProjects(env)).some(
+        (project) => project.accountId === id && project.manager,
+      )
+    )
+      return fail("cabinet_not_found", 404);
+    const stub = cabinet(env, id);
+    if (method === "GET") return imageResponse(await stub.ownerPortrait());
+    if (method !== "PUT") return fail("method_not_allowed", 405);
+    const bytes = await readCabinetPortrait(request);
+    return bytes ? asResult(await stub.setPortrait(bytes)) : fail("invalid_portrait", 400);
+  }
   const body =
     method === "POST"
       ? await readBody(
           request,
-          path === "/api/cabinet/ai-settings"
-            ? 128_000
-            : path === "/api/cabinet/ai-generate"
-              ? 60_000
-              : undefined,
+          path === "/api/cabinet/tutor-profile"
+            ? 48_000
+            : path === "/api/cabinet/ai-settings"
+              ? 128_000
+              : path === "/api/cabinet/ai-generate"
+                ? 60_000
+                : undefined,
         )
       : null;
   if (method === "POST" && !body) return fail("invalid_request");
@@ -596,7 +618,18 @@ export async function cabinetApi(request, env) {
       const activated = await stub.activate(metadata);
       return asResult(activated);
     }
-    if (action === "refresh") return asResult(await stub.refresh());
+    if (action === "refresh") {
+      if (body.section !== "linked-feed") return asResult(await stub.refresh());
+      if (!owner) return fail("owner_required", 403);
+      if (
+        env.CABINET_MANAGED_ONLY === "enabled" &&
+        !(await activeTrackerProjects(env)).some(
+          (project) => project.accountId === id && project.manager,
+        )
+      )
+        return fail("cabinet_not_found", 404);
+      return asResult(await stub.refreshLinkedMaterials());
+    }
     if (action === "retry") return asResult(await stub.retry());
     if (action === "access-links") {
       const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -684,6 +717,14 @@ export async function cabinetApi(request, env) {
       "set-cookie": cookie("cantor_test_session", `${workspaceId}.${data.token}`, 43200),
     });
   }
+  if (path === "/api/cabinet/tutor-profile" && method === "GET") {
+    return asResult(await stub.tutorProfile(token));
+  }
+  if (path === "/api/cabinet/tutor-profile" && method === "POST") {
+    if (body.workspaceId !== workspaceId) return fail("cabinet_scope_required", 403);
+    const patch = cabinetProfilePatch(body.fields);
+    return patch ? asResult(await stub.tutorProfile(token, patch)) : fail("invalid_profile");
+  }
   if (path === "/api/cabinet/ai-settings" && method === "GET") {
     return asResult(await stub.aiSettings(token));
   }
@@ -745,6 +786,7 @@ export async function cabinetApi(request, env) {
       }),
       env,
       publicHeaders,
+      { confirmedProfile: scoped.profileContext },
     );
   }
   if (path === "/api/cabinet/refresh" && method === "POST") {
@@ -754,6 +796,21 @@ export async function cabinetApi(request, env) {
     const key = url.searchParams.get("key");
     if (!/^[a-f0-9]{64}$/.test(key || "") || [...url.searchParams.keys()].some((k) => k !== "key"))
       return fail("not_found", 404);
+    const approved = await stub.approvedPortrait?.(token, key);
+    if (approved) return imageResponse(approved);
+    const feedAsset = await stub.ownedFeedImage(token, key);
+    if (feedAsset) {
+      const image = await fetchOwnedFeedImage(env.CABINET_LEGACY_ACCOUNTS, workspaceId, feedAsset);
+      return image
+        ? new Response(image.body, {
+            headers: {
+              ...publicHeaders,
+              "content-type": image.type,
+              "referrer-policy": "no-referrer",
+            },
+          })
+        : fail("image_unavailable", 502);
+    }
     const asset = await stub.messengerImage(token, key);
     if (asset) {
       const image = await fetchOwnedAvitoImage(asset);
@@ -783,4 +840,16 @@ export async function cabinetApi(request, env) {
 }
 function asResult(data) {
   return data.error ? fail(data.error, data.status || 400) : result(data);
+}
+
+function imageResponse(body) {
+  return body
+    ? new Response(body, {
+        headers: {
+          ...publicHeaders,
+          "content-type": "image/jpeg",
+          "referrer-policy": "no-referrer",
+        },
+      })
+    : fail("not_found", 404);
 }

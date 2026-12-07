@@ -1,5 +1,13 @@
+import {
+  confirmedProfileContext,
+  projectPublishedTutorAds,
+  projectTutorProfile,
+  savedLegacyTutorProfile,
+} from "./cabinet-tutor-context.mjs";
+import { messageContinuation } from "./cabinet-import-progress.mjs";
+import { readOwnedFeedMedia } from "./cabinet-owned-feed-media.mjs";
 import { STAFF_SCHEMA, staffCommand } from "./staff-storage.mjs";
-import { projectMessengerMedia } from "./cabinet-messenger-media.mjs";
+import { newestVerifiedAvatar, projectMessengerMedia } from "./cabinet-messenger-media.mjs";
 import { readLinkedFeed } from "./cabinet-linked-feed.mjs";
 import {
   initialCabinetAiSettings,
@@ -20,8 +28,9 @@ import {
 import {
   checkConnection,
   getToken,
-  MAX_JOB_STEPS,
-  MAX_PAGES,
+  IMPORT_STEPS_PER_BATCH,
+  LISTING_STAT_BATCH,
+  PAGE_SIZE,
   readAdvance,
   readBalance,
   readPage,
@@ -50,6 +59,9 @@ const CREATE = `
     token TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES access_links(id), expiry INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS access_session_link ON access_sessions(link_id);
+  CREATE TABLE IF NOT EXISTS cabinet_portrait (
+    slot INTEGER PRIMARY KEY CHECK(slot=1), key TEXT NOT NULL, updated TEXT NOT NULL, image BLOB NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS owner_checklist (
     id TEXT PRIMARY KEY, position INTEGER NOT NULL, item TEXT NOT NULL
   );
@@ -278,7 +290,29 @@ export class CabinetStorage extends DurableObject {
       revokedAt,
       legacy: true,
     }));
-    return { cabinet: info, accessLinks, legacy, imported };
+    return { cabinet: info, accessLinks, legacy, imported, portrait: this.portraitInfo() ?? null };
+  }
+  portraitInfo() {
+    return this.one("SELECT key,updated AS uploadedAt FROM cabinet_portrait WHERE slot=1");
+  }
+  approvedPortrait(token, key) {
+    if (!this.identify(token)) return null;
+    return (
+      this.one("SELECT image FROM cabinet_portrait WHERE slot=1 AND key=?", key)?.image ?? null
+    );
+  }
+  ownerPortrait() {
+    return this.one("SELECT image FROM cabinet_portrait WHERE slot=1")?.image ?? null;
+  }
+  setPortrait(bytes) {
+    if (!this.job()) return own("cabinet_not_found", 404);
+    this.sql.exec(
+      "INSERT OR REPLACE INTO cabinet_portrait VALUES(1,?,?,?)",
+      random(),
+      nowIso(),
+      bytes,
+    );
+    return { portrait: this.portraitInfo() };
   }
   async activate(metadata) {
     const previous = this.job();
@@ -334,25 +368,28 @@ export class CabinetStorage extends DurableObject {
       return { cabinet: this.summary(), replayed: true };
     }
     const nextAt = Date.now() + 250;
-    const historyCoverage = previous.coverage?.messages ?? {
-      complete: previous.status === "ready",
-    };
     this.storeJob({
       ...previous,
       mode: "refresh",
-      coverage: { ...previous.coverage, messages: historyCoverage },
       status: "queued",
       phase: "profile",
       page: 0,
       steps: 0,
       attempts: 0,
       error: null,
+      unavailable: {},
       nextAt,
-      partial: !historyCoverage.complete,
+      partial: false,
       autoAt: null,
       chatId: "",
-      summaryAttempted: false,
-      fingerprint: null,
+      pageGaps: false,
+      fingerprints: [],
+      messageResume: null,
+      messageCompleteHead: null,
+      metricCursor: null,
+      metricReadAt: null,
+      legacyCompleteMessages:
+        previous.legacyCompleteMessages ?? previous.coverage?.messages?.complete ?? false,
     });
     await this.ctx.storage.setAlarm(nextAt);
     return { cabinet: this.summary(), replayed: false };
@@ -361,12 +398,29 @@ export class CabinetStorage extends DurableObject {
     const row = this.one("SELECT value FROM items WHERE kind='summary' AND parent='' AND id=?", id);
     return row ? JSON.parse(row.value) : null;
   }
+  async tutorProfile(token, patch) {
+    const identity = this.identify(token);
+    if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
+    const legacy = await savedLegacyTutorProfile(this.env, identity.workspaceId);
+    if (!this.identify(token)) return own("unauthorized", 401);
+    let saved = this.summaryItem("tutor-profile");
+    if (patch) {
+      saved = {
+        fields: { ...saved?.fields, ...patch },
+        updatedAt: Math.max(Date.now(), (saved?.updatedAt ?? 0) + 1),
+      };
+      this.storeSummaryItem("tutor-profile", saved);
+    }
+    return { profile: projectTutorProfile(legacy, saved) };
+  }
   async aiSettings(token, patch) {
     const identity = this.identify(token);
     if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
-    const historical = await readVerifiedAiHistory(this.env, identity.workspaceId).catch(
-      () => null,
-    );
+    const [historical, legacyProfile] = await Promise.all([
+      readVerifiedAiHistory(this.env, identity.workspaceId).catch(() => null),
+      savedLegacyTutorProfile(this.env, identity.workspaceId),
+    ]);
+    if (!this.identify(token)) return own("unauthorized", 401);
     // Re-read after the asynchronous lookup so patches on separate fields compose.
     const stored = this.summaryItem("ai-settings");
     const defaults = initialCabinetAiSettings(
@@ -378,6 +432,9 @@ export class CabinetStorage extends DurableObject {
     return {
       settings,
       models: managedAiModels,
+      profileContext: confirmedProfileContext(
+        projectTutorProfile(legacyProfile, this.summaryItem("tutor-profile")).fields,
+      ),
       ...(historical && stored && settings.source !== "verified-history" ? { historical } : {}),
     };
   }
@@ -388,8 +445,20 @@ export class CabinetStorage extends DurableObject {
       this.records("chats"),
       this.records("ads").map((a) => a.id),
       this.connection(identity.workspaceId)?.userId,
+      this.summaryItem("verified-avatar"),
     );
     return projection.assets.get(key) || null;
+  }
+  ownedFeedImage(token, key) {
+    const identity = this.identify(token);
+    if (!identity || identity.mustChangePassword) return null;
+    const asset = this.summaryItem("media")?.feedAssets?.find((a) => a.key === key);
+    if (
+      asset?.accountId !== identity.workspaceId ||
+      !this.one("SELECT id FROM items WHERE kind='ads' AND parent='' AND id=?", asset.adId)
+    )
+      return null;
+    return asset;
   }
   async canReadMedia(token, key) {
     const identity = this.identify(token);
@@ -444,13 +513,67 @@ export class CabinetStorage extends DurableObject {
       );
     return this.cachedToken;
   }
-  getNextChat(after) {
-    return (
-      this.one(
-        "SELECT id FROM items WHERE kind='chats' AND parent='' AND id>? ORDER BY id LIMIT 1",
-        after,
-      )?.id || ""
+  pendingChats(after = "", count = false) {
+    const query = `FROM items c
+       WHERE c.kind='chats' AND c.parent='' AND c.id>?
+       AND NOT EXISTS (
+         SELECT 1 FROM items marker
+         WHERE marker.kind='message-coverage' AND marker.parent='' AND marker.id=c.id
+         AND json_extract(marker.value,'$.lastMessageId') IS json_extract(c.value,'$.lastMessageId')
+         AND json_extract(marker.value,'$.lastAt') IS json_extract(c.value,'$.lastAt')
+       )`;
+    return count
+      ? this.one(`SELECT COUNT(*) AS total ${query}`, after)?.total || 0
+      : this.one(`SELECT c.id ${query} ORDER BY c.id LIMIT 1`, after)?.id || "";
+  }
+  finishMessages(job) {
+    const total =
+      this.one("SELECT COUNT(*) AS total FROM items WHERE kind='chats' AND parent=''")?.total || 0;
+    const completeChats = total - this.pendingChats("", true);
+    const complete = job.coverage?.chats?.complete === true && completeChats === total;
+    job.coverage = { ...job.coverage, messages: { complete, processed: completeChats, total } };
+    if (!complete) job.partial = true;
+    job.legacyCompleteMessages = false;
+    job.phase = "done";
+  }
+  savedMessageEdges(chatId) {
+    const count =
+      this.one("SELECT COUNT(*) AS total FROM items WHERE kind='messages' AND parent=?", chatId)
+        ?.total || 0;
+    if (!count) return null;
+    const head = this.one(
+      `SELECT id FROM items WHERE kind='messages' AND parent=?
+      ORDER BY json_extract(value,'$.at') DESC,id DESC LIMIT 1`,
+      chatId,
+    )?.id;
+    const tail = this.one(
+      `SELECT id FROM items WHERE kind='messages' AND parent=?
+      ORDER BY json_extract(value,'$.at'),id LIMIT 1`,
+      chatId,
+    )?.id;
+    return { count, head, tail };
+  }
+  continueMessage(job, batch) {
+    if (job.pageGaps) return batch.more ? { page: job.page + 1, resume: null } : null;
+    const marker = this.one(
+      "SELECT value FROM items WHERE kind='message-coverage' AND parent='' AND id=?",
+      job.chatId,
     );
+    const stored = marker && JSON.parse(marker.value);
+    const saved = !stored && job.page === 0 ? this.savedMessageEdges(job.chatId) : null;
+    const completeHead =
+      stored?.lastMessageId ||
+      (job.legacyCompleteMessages ? job.messageCompleteHead || saved?.head : null);
+    if (job.legacyCompleteMessages) job.messageCompleteHead = completeHead;
+    return messageContinuation({
+      page: job.page,
+      items: batch.items,
+      pageSize: PAGE_SIZE,
+      resume: job.messageResume,
+      saved,
+      completeHead,
+      more: batch.more,
+    });
   }
   async alarm() {
     const job = this.job();
@@ -498,29 +621,46 @@ export class CabinetStorage extends DurableObject {
         const value = await checkConnection(this.env, token, userId);
         this.storeSummaryItem(phase, value);
         job.phase = "ads";
+      } else if (phase === "ad-metrics") {
+        await this.readListingStatsPage(job, token, userId);
       } else if (readSections.includes(phase)) {
         const value = await this.readSummarySection(phase, token, userId, job.id);
-        if (phase === "media" && value) {
-          const { descriptions, ...media } = value;
-          this.ctx.storage.transactionSync(() => {
-            this.storeSummaryItem("media", media);
-            for (const row of descriptions) {
-              this.sql.exec(
-                "INSERT OR REPLACE INTO items VALUES ('ad-text','',?,?)",
-                row.id,
-                encode(row),
-              );
-            }
-          });
-        } else if (value || phase === "autoload") this.storeSummaryItem(phase, value);
+        if (phase === "media" || phase === "autoload") this.storeLinkedMaterials(phase, value);
+        else if (value) this.storeSummaryItem(phase, value);
+        if (phase === "stats") {
+          const processed = value.accountDaily.length;
+          job.coverage = {
+            ...job.coverage,
+            stats: { complete: processed === 14, processed, total: 14 },
+          };
+          if (processed !== 14) job.partial = true;
+        }
         this.advanceSummary(job);
       } else {
-        const batch = await readPage(this.env, token, userId, job.phase, job.page, job.chatId);
+        const batch = await readPage(
+          this.env,
+          token,
+          userId,
+          job.phase,
+          job.page,
+          job.chatId,
+          this.summaryItem("profile")?.profileUrl,
+        );
         this.ctx.storage.transactionSync(() => {
+          if (job.phase === "chats") {
+            const previous =
+              this.summaryItem("verified-avatar") ||
+              newestVerifiedAvatar(this.records("chats"), userId);
+            const verified = newestVerifiedAvatar(batch.items, userId, previous);
+            if (verified) this.storeSummaryItem("verified-avatar", verified);
+          }
           const parent = job.phase === "messages" ? job.chatId : "";
           const fingerprint = batch.items.map(({ id }) => id).join(",");
-          const repeated = job.page > 0 && fingerprint && fingerprint === job.fingerprint;
-          if (repeated) job.partial = true;
+          const fingerprints = job.fingerprints || [];
+          const previousPage = job.page;
+          const repeated = job.page > 0 && fingerprint && fingerprints.includes(fingerprint);
+          job.pageGaps ||= Boolean(repeated || batch.skipped);
+          const nextMessage = parent && !repeated ? this.continueMessage(job, batch) : null;
           for (const entry of batch.items) {
             this.sql.exec(
               "INSERT INTO items VALUES (?,?,?,?) ON CONFLICT(kind,parent,id) DO UPDATE SET value=excluded.value",
@@ -530,24 +670,26 @@ export class CabinetStorage extends DurableObject {
               encode(entry),
             );
           }
-          this.advance(job, repeated ? { more: false, repeated: true } : batch);
-          job.fingerprint = job.page > 0 ? fingerprint : null;
+          if (parent) {
+            job.messageResume = nextMessage?.resume ?? null;
+            if (nextMessage) job.page = nextMessage.page;
+            else this.advance(job, { more: false });
+          } else this.advance(job, repeated ? { more: false } : batch);
+          job.fingerprints =
+            job.page > previousPage ? [...fingerprints.slice(-7), fingerprint] : [];
         });
       }
-      if (phase !== "media") job.observed = { ...job.observed, [phase]: nowIso() };
-      if (job.unavailable) delete job.unavailable[phase];
+      const listingMetricsComplete = phase !== "ad-metrics" || job.phase !== phase;
+      if (phase !== "media" && listingMetricsComplete)
+        job.observed = { ...job.observed, [phase]: nowIso() };
+      if (job.unavailable && phase !== "messages" && listingMetricsComplete)
+        delete job.unavailable[phase];
       job.steps++;
       job.attempts = 0;
       job.error = null;
-      if (job.steps >= MAX_JOB_STEPS && job.phase !== "done") {
-        job.partial = true;
-        job.phase = "done";
-      }
-      if (job.phase === "done" && job.mode !== "refresh") {
-        job.coverage = { ...job.coverage, messages: { complete: !job.partial } };
-      }
       job.status = job.phase === "done" ? (job.partial ? "partial" : "ready") : "running";
-      job.nextAt = job.phase === "done" ? null : Date.now() + 3000;
+      const wait = job.steps % IMPORT_STEPS_PER_BATCH === 0 ? 60_000 : 3_000;
+      job.nextAt = job.phase === "done" ? null : Date.now() + wait;
     } catch (error) {
       if ([401, 403].includes(error.status)) this.cachedToken = null;
       job.attempts++;
@@ -575,13 +717,27 @@ export class CabinetStorage extends DurableObject {
       const retryAfter = numericDelay || Date.parse(error.retryAfter) - Date.now() || 0;
       const delay = Math.min(3600000, Math.max(retryAfter, 10000 * 2 ** (job.attempts - 1)));
       const terminal = job.attempts >= 5 || job.error === "avito_account_mismatch";
-      if (terminal && readSections.includes(job.phase)) {
+      if (terminal && [...readSections, "ads", "chats", "messages"].includes(job.phase)) {
         job.partial = true;
         const skipped = job.phase;
         const errors = { ...job.unavailable, [skipped]: job.error };
         job.unavailable = errors;
         job.attempts = 0;
-        this.advanceSummary(job);
+        if (readSections.includes(skipped)) {
+          if (skipped === "ad-metrics") {
+            this.sql.exec("DELETE FROM items WHERE kind='ad-metric-stage' AND parent=''");
+            job.metricCursor = null;
+            job.metricReadAt = null;
+          }
+          if (skipped === "stats") {
+            job.coverage = { ...job.coverage, stats: { complete: false } };
+          }
+          this.advanceSummary(job);
+        } else {
+          job.pageGaps = true;
+          this.advance(job, { more: false });
+          job.fingerprints = [];
+        }
         job.status = job.phase === "done" ? "partial" : "running";
         job.nextAt = job.phase === "done" ? null : Date.now() + delay;
       } else {
@@ -604,16 +760,105 @@ export class CabinetStorage extends DurableObject {
   storeSummaryItem(section, value) {
     this.sql.exec("INSERT OR REPLACE INTO items VALUES ('summary','',?,?)", section, encode(value));
   }
-  readSummarySection(phase, token, userId, accountId) {
+  storeLinkedMaterials(section, value) {
+    if (section === "media" && !value) return;
+    const { descriptions, ...summary } = value ?? {};
+    this.ctx.storage.transactionSync(() => {
+      this.storeSummaryItem(section, value ? summary : null);
+      const kind = section === "media" ? "ad-text" : "ad-feed-text";
+      if (section === "autoload" && (!value || summary.enabled === false || descriptions)) {
+        this.sql.exec("DELETE FROM items WHERE kind=? AND parent=''", kind);
+      }
+      for (const row of descriptions ?? [])
+        this.sql.exec("INSERT OR REPLACE INTO items VALUES (?,'',?,?)", kind, row.id, encode(row));
+    });
+  }
+  async refreshLinkedMaterials() {
+    const job = this.job();
+    if (!job) return own("cabinet_not_found", 404);
+    const media = await this.readSummarySection("media", null, null, job.id);
+    const feed = await this.readSummarySection("autoload", null, null, job.id);
+    this.storeLinkedMaterials("media", media);
+    this.storeLinkedMaterials("autoload", feed);
+    return {
+      ok: true,
+      galleryAds: Object.keys(media?.feedPhotoCoverage || {}).length,
+      descriptions: feed?.descriptions?.length ?? 0,
+      tutorFacts: Boolean(feed?.advertisedTutorFacts),
+    };
+  }
+  async readListingStatsPage(job, token, userId) {
+    const ids = this.rows(
+      "SELECT id FROM items WHERE kind='ads' AND parent='' AND id>? ORDER BY id LIMIT ?",
+      job.metricCursor || "",
+      LISTING_STAT_BATCH + 1,
+    ).map(({ id }) => id);
+    const page = ids.slice(0, LISTING_STAT_BATCH);
+    const readAt = job.metricReadAt ?? Date.now();
+    const { from, to, items } = await readListingStatistics(this.env, token, userId, page, readAt);
+    this.ctx.storage.transactionSync(() => {
+      if (!job.metricCursor)
+        this.sql.exec("DELETE FROM items WHERE kind='ad-metric-stage' AND parent=''");
+      for (const row of items)
+        this.sql.exec(
+          "INSERT OR REPLACE INTO items VALUES ('ad-metric-stage','',?,?)",
+          row.adId,
+          encode(row),
+        );
+      if (ids.length > page.length) {
+        job.metricCursor = page.at(-1);
+        job.metricReadAt = readAt;
+      } else {
+        this.sql.exec("DELETE FROM items WHERE kind='ad-metric' AND parent=''");
+        this.sql.exec(
+          "UPDATE items SET kind='ad-metric' WHERE kind='ad-metric-stage' AND parent=''",
+        );
+        this.storeSummaryItem("ad-metrics", { from, to, paged: true });
+        job.metricCursor = null;
+        job.metricReadAt = null;
+        job.observed = { ...job.observed, "ad-metrics": nowIso() };
+        this.advanceSummary(job);
+      }
+      this.storeJob(job);
+    });
+  }
+  async readSummarySection(phase, token, userId, accountId) {
     if (phase === "stats") return readStatistics(this.env, token, userId);
     if (phase === "balance") return readBalance(this.env, token, userId);
     if (phase === "advance") return readAdvance(this.env, token);
-    if (phase === "autoload") return readLinkedFeed(this.env.CABINET_LEGACY_ACCOUNTS, accountId);
+    if (phase === "autoload")
+      return readLinkedFeed(
+        this.env.CABINET_LEGACY_ACCOUNTS,
+        accountId,
+        this.records("ads").map(({ id }) => id),
+        this.summaryItem("autoload-mapping"),
+      );
     const ads = this.rows("SELECT id FROM items WHERE kind='ads' AND parent=''").map(
       ({ id }) => id,
     );
-    if (phase === "ad-metrics") return readListingStatistics(this.env, token, userId, ads);
-    return historicalDobryninaMedia(this.env, accountId, ads, digest);
+    const historical = await historicalDobryninaMedia(this.env, accountId, ads, digest);
+    const feed = await readOwnedFeedMedia(
+      this.env.CABINET_LEGACY_ACCOUNTS,
+      accountId,
+      ads,
+      this.summaryItem("autoload-mapping"),
+    );
+    if (!historical && !feed) return null;
+    const adPhotos = { ...historical?.adPhotos };
+    const feedPhotoCoverage = {};
+    for (const [id, photos] of Object.entries(feed?.adPhotos || {})) {
+      if (photos.length < (adPhotos[id]?.length || 0)) continue;
+      adPhotos[id] = photos;
+      feedPhotoCoverage[id] = feed.photoCoverage[id];
+    }
+    return {
+      ...historical,
+      descriptions: historical?.descriptions || [],
+      adPhotos,
+      feedAssets: (feed?.assets || []).filter(({ adId }) => feedPhotoCoverage[adId]),
+      feedPhotoCoverage,
+      feedCoverage: feed?.coverage,
+    };
   }
   advanceSummary(job) {
     const next = readSections[readSections.indexOf(job.phase) + 1];
@@ -621,33 +866,53 @@ export class CabinetStorage extends DurableObject {
     else this.finishSummary(job);
   }
   advance(job, batch) {
-    const maxPages = job.mode === "refresh" ? 4 : MAX_PAGES;
-    if (batch.more && job.page + 1 < maxPages) {
+    if (batch.more) {
       job.page++;
       return;
     }
-    if (batch.more) job.partial = true;
-    if (job.phase === "ads" || job.phase === "chats") {
-      job.coverage = {
-        ...job.coverage,
-        [job.phase]: { complete: !batch.more && !batch.repeated, pages: job.page + 1 },
-      };
+    const phase = job.phase;
+    const complete = !job.pageGaps;
+    if (!complete) job.partial = true;
+    if (phase === "ads" || phase === "chats") {
+      job.coverage = { ...job.coverage, [phase]: { complete, pages: job.page + 1 } };
+    } else if (complete) {
+      const row = this.one(
+        "SELECT value FROM items WHERE kind='chats' AND parent='' AND id=?",
+        job.chatId,
+      );
+      if (row) {
+        const { lastAt, lastMessageId } = JSON.parse(row.value);
+        if (
+          !lastMessageId ||
+          this.one(
+            "SELECT id FROM items WHERE kind='messages' AND parent=? AND id=?",
+            job.chatId,
+            lastMessageId,
+          )
+        ) {
+          this.sql.exec(
+            "INSERT OR REPLACE INTO items VALUES ('message-coverage','',?,?)",
+            job.chatId,
+            encode({ lastAt, lastMessageId }),
+          );
+        } else job.partial = true;
+      }
     }
     job.page = 0;
-    if (job.phase === "ads") {
-      job.phase = "chats";
-      return;
+    job.pageGaps = false;
+    if (phase === "ads") job.phase = "chats";
+    else if (phase === "chats") job.phase = "stats";
+    else {
+      job.messageResume = null;
+      job.messageCompleteHead = null;
+      job.chatId = this.pendingChats(job.chatId);
+      if (!job.chatId) this.finishMessages(job);
     }
-    job.chatId = this.getNextChat(job.chatId);
-    if (job.phase === "chats") {
-      job.phase = "stats";
-      return;
-    }
-    job.phase = job.chatId ? "messages" : job.summaryAttempted ? "done" : "stats";
   }
   finishSummary(job) {
-    job.summaryAttempted = true;
-    job.phase = job.chatId && job.mode !== "refresh" ? "messages" : "done";
+    job.chatId = this.pendingChats();
+    if (job.chatId) job.phase = "messages";
+    else this.finishMessages(job);
   }
   async createAccessLink(name) {
     if (!this.job()) return own("cabinet_not_found", 404);
@@ -857,44 +1122,57 @@ export class CabinetStorage extends DurableObject {
       ({ value }) => JSON.parse(value),
     );
   }
-  bootstrap(token) {
+  async bootstrap(token) {
     const identity = this.identify(token);
     if (!identity) return own("unauthorized", 401);
     if (identity.mustChangePassword) return own("password_change_required", 403);
+    const legacyProfile = await savedLegacyTutorProfile(this.env, identity.workspaceId);
+    if (!this.identify(token)) return own("unauthorized", 401);
     const job = this.job();
     const ads = this.records("ads");
+    const tutorProfile = projectTutorProfile(legacyProfile, this.summaryItem("tutor-profile"));
+    const portrait = this.portraitInfo();
+    const publishedAds = projectPublishedTutorAds(ads, job.observed?.ads);
     const historicalText = new Map(this.records("ad-text").map(({ id, text }) => [id, text]));
+    const linkedText = new Map(this.records("ad-feed-text").map((row) => [row.id, row]));
     const summary = Object.fromEntries(
       this.rows("SELECT id,value FROM items WHERE kind='summary'").map(({ id, value }) => [
         id,
         JSON.parse(value),
       ]),
     );
+    const hasHistoricalMedia = Boolean(summary.media?.keys?.length || summary.media?.avatarUrl);
     const messengerMedia = projectMessengerMedia(
       this.records("chats"),
       ads.map((a) => a.id),
       this.connection(job.id).userId,
+      summary["verified-avatar"],
     );
     return {
       ...summary.stats,
       balance: summary.balance,
       feed: summary.autoload || undefined,
-      adMetrics: summary["ad-metrics"] || undefined,
+      adMetrics: summary["ad-metrics"]?.paged
+        ? {
+            from: summary["ad-metrics"].from,
+            to: summary["ad-metrics"].to,
+            items: this.records("ad-metric"),
+          }
+        : summary["ad-metrics"] || undefined,
       workspaceId: job.id,
       tutor: this.connection(job.id).name,
-      tutorAvatarUrl: messengerMedia.avatar
-        ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
-        : summary.media?.avatarUrl,
+      tutorAvatarUrl: portrait
+        ? `/api/cabinet/media?key=${portrait.key}`
+        : messengerMedia.avatar
+          ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
+          : messengerMedia.avatarRemoved
+            ? undefined
+            : summary.media?.avatarUrl,
+      tutorProfile,
       profileFacts: {
         confirmed: summary.profile || null,
-        suggestions: [
-          ...new Set(
-            ads
-              .filter((ad) => ad.status === "active")
-              .map((ad) => ad.title)
-              .filter(Boolean),
-          ),
-        ].slice(0, 4),
+        catalog: publishedAds,
+        suggestions: publishedAds.examples.map(({ title }) => title),
       },
       liveMoney: {
         wallet: summary.balance
@@ -911,47 +1189,63 @@ export class CabinetStorage extends DurableObject {
         coverage: { complete: summary.stats?.accountDaily?.length === 14 },
       },
       mediaCoverage: {
-        source: messengerMedia.assets.size
-          ? summary.media
-            ? "mixed"
-            : "official-messenger"
-          : summary.media
-            ? "historical"
-            : "unavailable",
-        avatarSource: messengerMedia.avatar
-          ? "official-messenger"
-          : summary.media?.avatarUrl
-            ? "historical"
-            : "unavailable",
+        source: summary.media?.feedAssets?.length
+          ? "owned-feed"
+          : messengerMedia.assets.size
+            ? hasHistoricalMedia
+              ? "mixed"
+              : "official-messenger"
+            : hasHistoricalMedia
+              ? "historical"
+              : "unavailable",
+        ownedFeed: summary.media?.feedCoverage,
+        avatarSource: portrait
+          ? "owner-confirmed"
+          : messengerMedia.avatar
+            ? "official-messenger"
+            : !messengerMedia.avatarRemoved && summary.media?.avatarUrl
+              ? "historical"
+              : "unavailable",
         thumbnailAds: Object.keys(messengerMedia.thumbs).length,
         galleryComplete: false,
         observedAt:
+          portrait?.uploadedAt ||
           messengerMedia.avatar?.observedAt ||
           Object.values(messengerMedia.thumbs)[0]?.observedAt ||
           summary.media?.observedAt,
       },
-      subject: "",
+      subject: tutorProfile.fields.subject,
       readAt: job.updatedAt,
       catalogAt: job.observed?.ads ? Date.parse(job.observed.ads) : null,
       chatsAt: job.observed?.chats ? Date.parse(job.observed.chats) : null,
       ads: ads.map((ad) => ({
         ...ad,
-        description: ad.description || historicalText.get(ad.id) || null,
+        description:
+          ad.description || linkedText.get(ad.id)?.text || historicalText.get(ad.id) || null,
+        descriptionCoverage: ad.description
+          ? { source: "official" }
+          : linkedText.has(ad.id)
+            ? { source: "linked-feed", observedAt: linkedText.get(ad.id).observedAt }
+            : historicalText.has(ad.id)
+              ? { source: "historical" }
+              : { source: "unavailable" },
         photos: summary.media?.adPhotos?.[ad.id]?.length
           ? summary.media.adPhotos[ad.id]
           : messengerMedia.thumbs[ad.id]
             ? [`/api/cabinet/media?key=${messengerMedia.thumbs[ad.id].key}`]
             : [],
-        photoCoverage: summary.media?.adPhotos?.[ad.id]?.length
-          ? { kind: "historical-gallery", complete: false }
-          : messengerMedia.thumbs[ad.id]
-            ? {
-                kind: "messenger-thumbnail",
-                complete: false,
-                reportedCount: messengerMedia.thumbs[ad.id].reportedCount,
-                observedAt: messengerMedia.thumbs[ad.id].observedAt,
-              }
-            : { kind: "unavailable", complete: false },
+        photoCoverage:
+          summary.media?.feedPhotoCoverage?.[ad.id] ||
+          (summary.media?.adPhotos?.[ad.id]?.length
+            ? { kind: "historical-gallery", complete: false }
+            : messengerMedia.thumbs[ad.id]
+              ? {
+                  kind: "messenger-thumbnail",
+                  complete: false,
+                  reportedCount: messengerMedia.thumbs[ad.id].reportedCount,
+                  observedAt: messengerMedia.thumbs[ad.id].observedAt,
+                }
+              : { kind: "unavailable", complete: false }),
       })),
       chats: this.records("chats")
         .map(({ ownedMedia, ...chat }) => chat)

@@ -81,12 +81,16 @@ await request("/api/cabinet/bootstrap", { cookie: provisional.cookie, status: 40
 await attempt(workspace, issued.temporaryPassword, 401);
 
 let job = first.data.cabinet;
-for (let i = 0; i < 65 && job.status !== "ready"; i++) {
+for (let i = 0; i < 65 && !["ready", "partial"].includes(job.status); i++) {
   await wait(1000);
   job = (await request(endpoint, { cookie: owner })).data.cabinet;
   assert.notEqual(job.status, "failed", job.error);
 }
-assert.equal(job.status, "ready");
+assert.equal(job.status, "partial");
+assert.equal(job.coverage.stats.complete, false);
+assert.equal(job.coverage.ads.complete, true);
+assert.equal(job.coverage.chats.complete, true);
+assert.deepEqual(job.coverage.messages, { complete: true, processed: 1, total: 1 });
 const snapshot = await request("/api/cabinet/bootstrap?workspaceId=" + other, {
   cookie: session.cookie,
 });

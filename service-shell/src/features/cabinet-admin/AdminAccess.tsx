@@ -1,3 +1,4 @@
+import { CabinetPortrait } from "./CabinetPortrait";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -43,6 +44,7 @@ type UnlinkedProject = {
 };
 type AccessLink = { id: string; name: string; revokedAt: number | null };
 type Details = {
+  portrait?: { uploadedAt: string } | null;
   cabinet: Job | null;
   accessLinks: AccessLink[];
   legacy: AccessLink[];
@@ -485,6 +487,13 @@ function Cabinets({ owner }: { owner: boolean }) {
                 </>
               ) : (
                 <>
+                  {owner && endpoint && (
+                    <CabinetPortrait
+                      key={selected.id}
+                      endpoint={endpoint}
+                      portrait={details.portrait ?? null}
+                    />
+                  )}
                   <div className="cabinet-status" role="status">
                     <strong>{status[job.status]}</strong>
                     {phase[job.phase] && (

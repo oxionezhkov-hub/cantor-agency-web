@@ -18,9 +18,13 @@ export type PreviewAd = {
   status: string;
   url: string;
   description: string | null;
+  descriptionCoverage?: {
+    source: "official" | "linked-feed" | "historical" | "unavailable";
+    observedAt?: string;
+  };
   photos?: string[];
   photoCoverage?: {
-    kind: "historical-gallery" | "messenger-thumbnail" | "unavailable";
+    kind: "historical-gallery" | "owned-feed-gallery" | "messenger-thumbnail" | "unavailable";
     complete: false;
     reportedCount?: number | null;
     observedAt?: string;
@@ -74,12 +78,20 @@ export type CabinetImportStatus = {
   error?: string | null;
   observed?: Record<string, string>;
   unavailable?: Record<string, string>;
-  coverage?: Record<string, { complete: boolean; pages?: number }>;
+  coverage?: Record<
+    string,
+    { complete: boolean; pages?: number; processed?: number; total?: number }
+  >;
   autoAt?: number | null;
 };
 export type PreviewSnapshot = {
   importStatus?: CabinetImportStatus;
-  tutorProfile?: { fields: TutorProfile; editable?: boolean };
+  tutorProfile?: {
+    fields: TutorProfile;
+    editable?: boolean;
+    updatedAt?: number | null;
+    sources?: Partial<Record<keyof TutorProfile, "manual" | "saved-profile" | null>>;
+  };
   adMetrics?: {
     from: string;
     to: string;
@@ -92,7 +104,7 @@ export type PreviewSnapshot = {
     }[];
   };
   mediaCoverage?: {
-    source: "historical" | "mixed" | "official-messenger" | "unavailable";
+    source: "historical" | "owned-feed" | "mixed" | "official-messenger" | "unavailable";
     observedAt?: string;
     avatarSource?: string;
     thumbnailAds?: number;
@@ -101,6 +113,11 @@ export type PreviewSnapshot = {
   profileFacts?: {
     confirmed: { displayName: string; profileUrl: string } | null;
     suggestions: string[];
+    catalog?: {
+      activeCount: number;
+      examples: { title: string; city: string }[];
+      observedAt: string | null;
+    };
   };
   workspaceId?: string;
   live?: Record<string, LiveMeta>;
@@ -121,6 +138,13 @@ export type PreviewSnapshot = {
   periods?: PreviewPeriod[];
   defaultPeriod?: { from: string; to: string };
   feed?: {
+    advertisedTutorFacts?: {
+      source: "linked-feed";
+      observedAt: string;
+      rows: number;
+      subjects: { value: string; rows: number }[];
+      formats: { value: string; rows: number }[];
+    } | null;
     sheetUrl: string;
     tabs: string[];
     enabled: boolean;
