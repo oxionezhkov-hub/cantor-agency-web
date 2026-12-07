@@ -32,7 +32,15 @@ export function AdBriefChat({
   const question = briefQuestions.find(
     (item) => !brief[item.key] && !exchanges.some(({ question }) => question.key === item.key),
   );
-  const catalog = getPreviewData()?.profileFacts?.catalog;
+  const source = getPreviewData();
+  const catalog = source?.profileFacts?.catalog;
+  const advertised = source?.feed?.advertisedTutorFacts;
+  const suggestions =
+    question?.key === "subject"
+      ? advertised?.subjects
+      : question?.key === "formats"
+        ? advertised?.formats
+        : undefined;
   const profileFacts = [
     ["Предмет", profile.subject],
     ["Формат", profile.formats],
@@ -114,6 +122,27 @@ export function AdBriefChat({
               aria-invalid={error ? true : undefined}
             />
           </label>
+          {Boolean(suggestions?.length) && (
+            <details>
+              <summary>Варианты из связанной автозагрузки</summary>
+              <div className="ac-ai-row">
+                {suggestions?.map(({ value }) => (
+                  <button
+                    type="button"
+                    className="aw-btn"
+                    key={value}
+                    onClick={() => {
+                      setAnswer(value.slice(0, question.limit));
+                      setError("");
+                      input.current?.focus();
+                    }}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
           {error && <p role="alert">{error}</p>}
           <div className="ac-ai-row">
             <button className="aw-btn aw-primary" disabled={!answer.trim()}>

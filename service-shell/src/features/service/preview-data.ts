@@ -18,6 +18,10 @@ export type PreviewAd = {
   status: string;
   url: string;
   description: string | null;
+  descriptionCoverage?: {
+    source: "official" | "linked-feed" | "historical" | "unavailable";
+    observedAt?: string;
+  };
   photos?: string[];
   photoCoverage?: {
     kind: "historical-gallery" | "messenger-thumbnail" | "unavailable";
@@ -134,6 +138,13 @@ export type PreviewSnapshot = {
   periods?: PreviewPeriod[];
   defaultPeriod?: { from: string; to: string };
   feed?: {
+    advertisedTutorFacts?: {
+      source: "linked-feed";
+      observedAt: string;
+      rows: number;
+      subjects: { value: string; rows: number }[];
+      formats: { value: string; rows: number }[];
+    } | null;
     sheetUrl: string;
     tabs: string[];
     enabled: boolean;

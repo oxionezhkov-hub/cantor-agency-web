@@ -122,6 +122,38 @@ export function TutorProfilePage() {
             ))}
           </div>
 
+          {snapshot?.feed?.advertisedTutorFacts && editable && (
+            <details className="tutor-profile-review">
+              <summary>Варианты из связанной автозагрузки</summary>
+              {(["subject", "formats"] as const).map((field) => {
+                const suggestions =
+                  snapshot.feed?.advertisedTutorFacts?.[
+                    field === "subject" ? "subjects" : "formats"
+                  ];
+                if (!suggestions?.length) return null;
+                const label = TUTOR_PROFILE_FIELDS.find(({ key }) => key === field)?.label;
+                return (
+                  <div key={field}>
+                    <p>{label}</p>
+                    <div className="tutor-profile-actions">
+                      {suggestions.map(({ value }) => (
+                        <button
+                          type="button"
+                          className="st-button"
+                          key={value}
+                          disabled={Boolean(values[field].trim()) || saving}
+                          onClick={() => setValues((current) => ({ ...current, [field]: value }))}
+                        >
+                          {value}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </details>
+          )}
+
           {editable && (
             <div className="tutor-profile-import">
               <div className="tutor-profile-import-intro">

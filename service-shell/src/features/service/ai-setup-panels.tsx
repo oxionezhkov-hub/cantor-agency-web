@@ -74,7 +74,9 @@ export function AiReplySetup({ onTest }: { onTest: () => void }) {
 }
 
 export function ProfileFacts() {
-  const facts = getPreviewData()?.profileFacts;
+  const source = getPreviewData();
+  const facts = source?.profileFacts;
+  const advertised = source?.feed?.advertisedTutorFacts;
   const confirmed = facts?.confirmed;
   const profile = useTutorProfile();
   const known = TUTOR_PROFILE_FIELDS.filter(({ key }) => profile[key].trim());
@@ -116,6 +118,26 @@ export function ProfileFacts() {
           Открыть профиль преподавателя
         </Link>
       </details>
+      {advertised && Boolean(advertised.subjects.length || advertised.formats.length) && (
+        <details>
+          <summary>Предметы и форматы из связанной автозагрузки</summary>
+          <dl>
+            {advertised.subjects.length > 0 && (
+              <div>
+                <dt>Предметы</dt>
+                <dd>{advertised.subjects.map(({ value }) => value).join(", ")}</dd>
+              </div>
+            )}
+            {advertised.formats.length > 0 && (
+              <div>
+                <dt>Форматы</dt>
+                <dd>{advertised.formats.map(({ value }) => value).join(", ")}</dd>
+              </div>
+            )}
+          </dl>
+          <p>Проверьте эти значения перед добавлением в профиль преподавателя.</p>
+        </details>
+      )}
       {catalog && (
         <details>
           <summary>

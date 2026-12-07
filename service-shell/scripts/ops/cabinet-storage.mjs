@@ -594,7 +594,21 @@ export class CabinetStorage extends DurableObject {
               );
             }
           });
-        } else if (value || phase === "autoload") this.storeSummaryItem(phase, value);
+        } else if (phase === "autoload") {
+          const { descriptions, ...feed } = value ?? {};
+          this.ctx.storage.transactionSync(() => {
+            this.storeSummaryItem(phase, value ? feed : null);
+            if (!value || feed.enabled === false || descriptions) {
+              this.sql.exec("DELETE FROM items WHERE kind='ad-feed-text' AND parent=''");
+              for (const row of descriptions ?? [])
+                this.sql.exec(
+                  "INSERT INTO items VALUES ('ad-feed-text','',?,?)",
+                  row.id,
+                  encode(row),
+                );
+            }
+          });
+        } else if (value) this.storeSummaryItem(phase, value);
         if (phase === "stats") {
           const processed = value.accountDaily.length;
           job.coverage = {
@@ -717,7 +731,13 @@ export class CabinetStorage extends DurableObject {
     if (phase === "stats") return readStatistics(this.env, token, userId);
     if (phase === "balance") return readBalance(this.env, token, userId);
     if (phase === "advance") return readAdvance(this.env, token);
-    if (phase === "autoload") return readLinkedFeed(this.env.CABINET_LEGACY_ACCOUNTS, accountId);
+    if (phase === "autoload")
+      return readLinkedFeed(
+        this.env.CABINET_LEGACY_ACCOUNTS,
+        accountId,
+        this.records("ads").map(({ id }) => id),
+        this.summaryItem("autoload-mapping"),
+      );
     const ads = this.rows("SELECT id FROM items WHERE kind='ads' AND parent=''").map(
       ({ id }) => id,
     );
@@ -997,6 +1017,7 @@ export class CabinetStorage extends DurableObject {
     const tutorProfile = projectTutorProfile(legacyProfile, this.summaryItem("tutor-profile"));
     const publishedAds = projectPublishedTutorAds(ads, job.observed?.ads);
     const historicalText = new Map(this.records("ad-text").map(({ id, text }) => [id, text]));
+    const linkedText = new Map(this.records("ad-feed-text").map((row) => [row.id, row]));
     const summary = Object.fromEntries(
       this.rows("SELECT id,value FROM items WHERE kind='summary'").map(({ id, value }) => [
         id,
@@ -1064,7 +1085,15 @@ export class CabinetStorage extends DurableObject {
       chatsAt: job.observed?.chats ? Date.parse(job.observed.chats) : null,
       ads: ads.map((ad) => ({
         ...ad,
-        description: ad.description || historicalText.get(ad.id) || null,
+        description:
+          ad.description || linkedText.get(ad.id)?.text || historicalText.get(ad.id) || null,
+        descriptionCoverage: ad.description
+          ? { source: "official" }
+          : linkedText.has(ad.id)
+            ? { source: "linked-feed", observedAt: linkedText.get(ad.id).observedAt }
+            : historicalText.has(ad.id)
+              ? { source: "historical" }
+              : { source: "unavailable" },
         photos: summary.media?.adPhotos?.[ad.id]?.length
           ? summary.media.adPhotos[ad.id]
           : messengerMedia.thumbs[ad.id]

@@ -730,6 +730,16 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
                   value={edit.text}
                   onChange={(e) => setEdit({ ...edit, text: e.target.value })}
                 />
+                {getPreviewData()?.ads.some(
+                  (ad) =>
+                    ad.id === edit.id &&
+                    ad.description === edit.text &&
+                    ad.descriptionCoverage?.source === "linked-feed",
+                ) && (
+                  <small className="aw-metrics-period">
+                    Текст из связанной автозагрузки по ID объявления.
+                  </small>
+                )}
                 {candidate?.kind === "text" && suggestion}
               </div>
               <div className="aw-editor-meta">

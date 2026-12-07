@@ -78,6 +78,22 @@ try {
               observedAt: "2026-12-01T00:00:00Z",
             },
           },
+          feed: {
+            sheetUrl: "https://example.test/own-sheet",
+            enabled: true,
+            tabs: ["Тест"],
+            xmlUrl: null,
+            builtAt: "2026-12-01T00:00:00Z",
+            adCount: 1,
+            problems: [],
+            advertisedTutorFacts: {
+              source: "linked-feed",
+              observedAt: "2026-12-01T00:00:00Z",
+              rows: 1,
+              subjects: [{ value: subject ? "Предмет из рекламы Альфа" : "Биология", rows: 1 }],
+              formats: [{ value: "Онлайн", rows: 1 }],
+            },
+          },
           catalogAt: 1,
           chatsAt: 1,
           ads: [],
@@ -225,7 +241,13 @@ try {
       await page.getByRole("button", { name: "Ответить", exact: true }).click();
     };
     if (subject) await expect(brief.getByText(topic, { exact: true })).toBeVisible();
-    else await respond("Предмет", topic);
+    else {
+      await expect(page.getByLabel("Предмет", { exact: true })).toHaveValue("");
+      await page.getByText("Варианты из связанной автозагрузки", { exact: true }).click();
+      await page.getByRole("button", { name: topic, exact: true }).click();
+      await expect(page.getByLabel("Предмет", { exact: true })).toHaveValue(topic);
+      await page.getByRole("button", { name: "Ответить", exact: true }).click();
+    }
     await respond("Ученики и задача", "Подготовка школьников к экзаменам");
     await respond("Города объявления", width === 1440 ? "Казань" : "Омск");
     await respond("Цена занятия, ₽", width === 1440 ? "1500" : "2100");
