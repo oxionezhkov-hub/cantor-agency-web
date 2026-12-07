@@ -1,5 +1,6 @@
 import { readCabinetPortrait } from "./cabinet-portrait.mjs";
 import { cabinetProfilePatch } from "./cabinet-tutor-context.mjs";
+import { fetchOwnedFeedImage } from "./cabinet-owned-feed-media.mjs";
 import { fetchOwnedAvitoImage } from "./cabinet-messenger-media.mjs";
 import { aiManager } from "./ai-manager.mjs";
 import { normalizeCabinetAiSettings } from "./cabinet-ai-settings.mjs";
@@ -786,6 +787,19 @@ export async function cabinetApi(request, env) {
       return fail("not_found", 404);
     const approved = await stub.approvedPortrait?.(token, key);
     if (approved) return imageResponse(approved);
+    const feedAsset = await stub.ownedFeedImage(token, key);
+    if (feedAsset) {
+      const image = await fetchOwnedFeedImage(env.CABINET_LEGACY_ACCOUNTS, workspaceId, feedAsset);
+      return image
+        ? new Response(image.body, {
+            headers: {
+              ...publicHeaders,
+              "content-type": image.type,
+              "referrer-policy": "no-referrer",
+            },
+          })
+        : fail("image_unavailable", 502);
+    }
     const asset = await stub.messengerImage(token, key);
     if (asset) {
       const image = await fetchOwnedAvitoImage(asset);

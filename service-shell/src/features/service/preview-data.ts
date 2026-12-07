@@ -24,7 +24,7 @@ export type PreviewAd = {
   };
   photos?: string[];
   photoCoverage?: {
-    kind: "historical-gallery" | "messenger-thumbnail" | "unavailable";
+    kind: "historical-gallery" | "owned-feed-gallery" | "messenger-thumbnail" | "unavailable";
     complete: false;
     reportedCount?: number | null;
     observedAt?: string;
@@ -104,7 +104,7 @@ export type PreviewSnapshot = {
     }[];
   };
   mediaCoverage?: {
-    source: "historical" | "mixed" | "official-messenger" | "unavailable";
+    source: "historical" | "owned-feed" | "mixed" | "official-messenger" | "unavailable";
     observedAt?: string;
     avatarSource?: string;
     thumbnailAds?: number;

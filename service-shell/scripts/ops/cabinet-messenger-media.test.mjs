@@ -214,6 +214,9 @@ test("authenticated media route resolves only its cabinet and never proxies a ca
       getByName(name) {
         assert.equal(name, "cabinet:aaaaaaaaaaaa");
         return {
+          ownedFeedImage() {
+            return null;
+          },
           messengerImage(_token, key) {
             stubCalls++;
             return key === asset.key ? asset : null;

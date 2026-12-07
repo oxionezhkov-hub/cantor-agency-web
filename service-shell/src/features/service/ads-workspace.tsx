@@ -658,6 +658,13 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               Доступна миниатюра из диалога Авито. Полная галерея объявления не загружена.
             </p>
           ) : null}
+          {getPreviewData()?.ads.find((a) => a.id === edit.id)?.photoCoverage?.kind ===
+          "owned-feed-gallery" ? (
+            <p className="aw-notice">
+              Фотографии из исходной таблицы этого объявления. Состав опубликованной галереи Авито
+              не подтверждён.
+            </p>
+          ) : null}
           {notice && (
             <div className="aw-notice" role="status">
               {notice}
