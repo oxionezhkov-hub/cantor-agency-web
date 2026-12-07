@@ -1,3 +1,4 @@
+import { STAFF_SCHEMA, staffCommand } from "./staff-storage.mjs";
 import { projectMessengerMedia } from "./cabinet-messenger-media.mjs";
 import { readLinkedFeed } from "./cabinet-linked-feed.mjs";
 import {
@@ -114,6 +115,22 @@ export class CabinetStorage extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(CREATE);
+    this.sql.exec(STAFF_SCHEMA);
+  }
+  staff(command) {
+    return staffCommand(this, command);
+  }
+  attachStaff(token, grant) {
+    if (!this.job() || grant.expiry <= Date.now()) return false;
+    this.sql.exec("DELETE FROM staff_delegations WHERE expiry<=?", Date.now());
+    this.sql.exec(
+      "INSERT OR REPLACE INTO staff_delegations VALUES(?,?,?,?)",
+      token,
+      grant.id,
+      grant.name,
+      grant.expiry,
+    );
+    return true;
   }
   one(query, ...args) {
     return this.sql.exec(query, ...args).toArray()[0];
@@ -749,6 +766,20 @@ export class CabinetStorage extends DurableObject {
     };
   }
   identify(token) {
+    const staff = this.one(
+      "SELECT staff_id,name FROM staff_delegations WHERE token=? AND expiry>?",
+      token,
+      Date.now(),
+    );
+    if (staff)
+      return {
+        role: "tester",
+        workspaceId: this.job().id,
+        employeeId: staff.staff_id,
+        name: staff.name,
+        mustChangePassword: false,
+        staff: true,
+      };
     const access = this.one(
       "SELECT access_links.id,access_links.name,access_links.revoked_at FROM access_sessions JOIN access_links ON access_sessions.link_id=access_links.id WHERE token=? AND expiry>?",
       token,

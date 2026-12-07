@@ -246,7 +246,7 @@ async function create(request, db, identity, sourceMode) {
   if (!saved) throw new HttpError(409, "comment_conflict");
   return json({ ok: true, comment: serialize(saved) }, 201);
 }
-async function list(db, url, identity) {
+async function list(db, url, identity, scope) {
   const filter = [];
   const args = [];
   const workspace = identity?.workspaceId ?? url.searchParams.get("workspace");
@@ -258,6 +258,12 @@ async function list(db, url, identity) {
   if (status && !STATES.includes(status)) throw new HttpError(400, "invalid_status");
   if (before && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\.[0-9a-f-]{36}$/.test(before)) {
     throw new HttpError(400, "invalid_cursor");
+  }
+  if (scope) {
+    if (workspace && !scope.includes(workspace)) throw new HttpError(404, "not_found");
+    if (!scope.length) return json({ ok: true, comments: [], next: null });
+    filter.push(`workspace_id IN (${scope.map(() => "?").join(",")})`);
+    args.push(...scope);
   }
   if (workspace) {
     filter.push("workspace_id = ?");
@@ -358,7 +364,9 @@ export async function workspaceComments(request, env, resolveIdentity) {
     const identity = await resolveIdentity(request, env);
     if (
       !identity ||
-      identity.role !== (admin ? "owner" : "tester") ||
+      (admin
+        ? identity.role !== "owner" && !(identity.role === "staff" && identity.admin)
+        : identity.role !== "tester") ||
       identity.mustChangePassword ||
       (!admin &&
         ![identity.workspaceId, identity.employeeId, identity.sessionId].every(
@@ -385,13 +393,21 @@ export async function workspaceComments(request, env, resolveIdentity) {
       if (method === "DELETE")
         return json({ ok: true, enabled: false }, 200, { "set-cookie": grantCookie("", 0) });
     }
-    if (!route && method === "GET") return await list(db, url, admin ? null : identity);
+    const scope = admin && identity.role === "staff" ? (identity.workspaceIds ?? []) : null;
+    if (!route && method === "GET") return await list(db, url, admin ? null : identity, scope);
     if (!route && method === "POST" && !admin) {
       if (!(await enabled(request, secret, identity))) throw new HttpError(403, "mode_disabled");
       return await create(request, db, identity, env.CABINET_SOURCE_MODE);
     }
     const [, id, action, extra] = route.split("/");
     if (!ID.test(id ?? "") || extra !== undefined) throw new HttpError(404, "not_found");
+    if (scope) {
+      const row = await db
+        .prepare("SELECT workspace_id FROM workspace_comments WHERE id = ?")
+        .bind(id)
+        .first();
+      if (!row || !scope.includes(row.workspace_id)) throw new HttpError(404, "not_found");
+    }
     if (method === "GET" && (action === "audio" || action === "screenshot")) {
       return await media(db, id, action, admin ? null : identity.workspaceId);
     }

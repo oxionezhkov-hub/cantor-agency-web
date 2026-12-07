@@ -34,7 +34,7 @@ export default {
     const headers = {
       "x-robots-tag": "noindex, nofollow",
       "x-content-type-options": "nosniff",
-      "referrer-policy": path === "/cabinet" ? "no-referrer" : "strict-origin-when-cross-origin",
+      "referrer-policy": ["/cabinet","/staff"].includes(path) ? "no-referrer" : "strict-origin-when-cross-origin",
     };
     if (path.startsWith("/api/demo/")) {
       const privateHeaders = {
