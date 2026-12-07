@@ -3521,8 +3521,7 @@ async function handleDashboardApi(request, env, url, ctx) {
   if (pathname === '/api/dashboard/avito-pull' && request.method === 'GET') {
     const date = url.searchParams.get('date') || mskYesterday();
     const pull = await kv.get(`avitoPull:${date}`, 'json');
-    // The open «Подтянуть» window polls this: each poll moves an idle pull on another ~25 s instead
-    // of leaving it to the cron (every 10 min) — with Avito slow, one pass gets only a few cabinets.
+    // Polling continues unfinished pulls and starts due retries before the next cron tick.
     if (avitoPullIdle(pull) && ctx) ctx.waitUntil(processAvitoPull(env, date));
     return json({ pull });
   }
@@ -3937,29 +3936,48 @@ const AVITO_PULL_BUDGET_MS = 25000; // stay inside waitUntil's ~30s; the cron fi
 const AVITO_PULL_CONCURRENCY = 4; // different cabinets — Avito's 1/min stats limit is per cabinet
 const AVITO_PULL_MAX_TRIES = 3; // runs a cabinet may be cut off in before it's marked as an error
 const AVITO_PULL_AUTOSTART_HOUR_MSK = 7; // cron prepares yesterday's numbers every morning
+const AVITO_PULL_RETRY_DELAYS_MS = [2, 10, 30].map((minutes) => minutes * 60000);
+
+function avitoPullRetryAt(pull, id) {
+  const row = pull.results?.[id];
+  if (!row?.linked || row.spend != null || !row.errors?.some((error) => /^Статистика v2: avito_429\b/.test(error))) return null;
+  const retry = pull.retries?.[id];
+  const delay = AVITO_PULL_RETRY_DELAYS_MS[retry?.attempts || 0];
+  const lastAt = retry?.lastAt || Date.parse(pull.finishedAt || pull.startedAt);
+  return delay && Number.isFinite(lastAt) ? lastAt + delay : null;
+}
+
+function avitoPullDueIds(pull) {
+  if (pull?.status !== 'done' || pull.leaseUntil > Date.now()) return [];
+  const now = Date.now();
+  return Object.keys(pull.results || {}).filter((id) => (avitoPullRetryAt(pull, id) ?? Infinity) <= now);
+}
 
 async function startAvitoPull(env, date, force) {
   const kv = env.AGENCY_DASHBOARD_KV;
   const existing = await kv.get(`avitoPull:${date}`, 'json');
   const fresh = existing && Date.now() - Date.parse(existing.startedAt) < 10 * 60 * 1000;
-  if (existing && (!force || (existing.status === 'running' && fresh))) return existing;
+  if (existing && (!force || (existing.status === 'running' && (fresh || existing.leaseUntil > Date.now())))) return existing;
   const projects = await listByPrefix(kv, 'project:');
   // «Загрузить заново» re-asks Avito only for the cabinets that came back incomplete: with Avito
   // failing for some cabinets, reloading all of them would throw away the ones that did load.
-  const kept = {};
-  if (existing && existing.results) {
-    Object.entries(existing.results).forEach(([id, r]) => {
-      if (r && r.linked && r.views != null && r.contacts != null && r.spend != null) kept[id] = r;
-    });
-  }
+  const results = existing?.results || {};
+  const pending = projects.filter((p) => p.avitoAccountId && !p.inactive && !p.avitoPullOff).filter((p) => {
+    const row = results[p.id];
+    const complete = row?.linked && row.views != null && row.contacts != null && row.spend != null;
+    return !complete && (!existing || !(avitoPullRetryAt(existing, p.id) > Date.now()));
+  }).map((p) => p.id);
+  if (existing && !pending.length) return existing;
+  const retries = { ...existing?.retries };
+  for (const id of pending) delete retries[id];
   const pull = {
     date,
     status: 'running',
     startedAt: new Date().toISOString(),
     finishedAt: null,
-    // project.avitoPullOff: the cabinet is linked (API keys in), but its numbers aren't pulled yet.
-    pending: projects.filter((p) => p.avitoAccountId && !p.inactive && !p.avitoPullOff && !kept[p.id]).map((p) => p.id),
-    results: kept,
+    pending,
+    results,
+    retries,
   };
   if (!pull.pending.length) { pull.status = 'done'; pull.finishedAt = pull.startedAt; }
   await kv.put(`avitoPull:${date}`, JSON.stringify(pull), { expirationTtl: AVITO_PULL_TTL });
@@ -3968,13 +3986,24 @@ async function startAvitoPull(env, date, force) {
 
 // A running pull nobody is working on right now (no pass holds its lease).
 function avitoPullIdle(pull) {
-  return Boolean(pull && pull.status === 'running' && pull.pending && pull.pending.length && !(pull.leaseUntil > Date.now()));
+  return Boolean(pull && !(pull.leaseUntil > Date.now()) &&
+    ((pull.status === 'running' && pull.pending?.length) || avitoPullDueIds(pull).length));
 }
 
 async function processAvitoPull(env, date, budgetMs = AVITO_PULL_BUDGET_MS) {
   const kv = env.AGENCY_DASHBOARD_KV;
   const pull = await kv.get(`avitoPull:${date}`, 'json');
   if (!avitoPullIdle(pull)) return;
+  if (pull.status === 'done') {
+    pull.pending = avitoPullDueIds(pull);
+    pull.status = 'running';
+    pull.startedAt = new Date().toISOString();
+    pull.retries = pull.retries || {};
+    for (const id of pull.pending) {
+      pull.retries[id] = { attempts: (pull.retries[id]?.attempts || 0) + 1, lastAt: Date.now() };
+      if (pull.tries) delete pull.tries[id];
+    }
+  }
   const deadline = Date.now() + budgetMs;
   // Released at the end of the pass; a pass the runtime kills lets it lapse (+20 s for the
   // cabinets still in flight when the budget runs out).
@@ -3992,7 +4021,8 @@ async function processAvitoPull(env, date, budgetMs = AVITO_PULL_BUDGET_MS) {
     while (queue.length && Date.now() < deadline) {
       const projectId = queue.shift();
       const project = await kv.get(`project:${projectId}`, 'json');
-      const account = project && project.avitoAccountId && (await env.AVITO_KV.get(`account:${project.avitoAccountId}`, 'json'));
+      const account = project?.avitoAccountId && !project.inactive && !project.avitoPullOff &&
+        (await env.AVITO_KV.get(`account:${project.avitoAccountId}`, 'json'));
       let result;
       if (!account) result = { linked: false };
       else if ((pull.tries[projectId] || 0) > AVITO_PULL_MAX_TRIES) result = { linked: true, errors: ['Авито не ответил за несколько попыток — нажмите «Загрузить заново» позже'] };
@@ -4011,7 +4041,17 @@ async function processAvitoPull(env, date, budgetMs = AVITO_PULL_BUDGET_MS) {
           } catch (e) { /* no profile link this time; tried again on the next pull */ }
         }
       }
+      const previous = pull.results[projectId];
+      if (result.linked && previous?.linked) {
+        for (const key of ['views', 'contacts', 'spend', 'advance', 'wallet']) {
+          if (result[key] == null && previous[key] != null) {
+            result[key] = previous[key];
+            if (previous.sources?.[key]) (result.sources ||= {})[key] = previous.sources[key];
+          }
+        }
+      }
       pull.results[projectId] = result;
+      (pull.retries ||= {})[projectId] = { attempts: pull.retries[projectId]?.attempts || 0, lastAt: Date.now() };
       pull.pending = pull.pending.filter((id) => id !== projectId);
       if (!pull.pending.length) { pull.status = 'done'; pull.finishedAt = new Date().toISOString(); }
       await save();
@@ -4030,8 +4070,7 @@ async function avitoPullCron(env) {
   const pull = await kv.get(`avitoPull:${date}`, 'json');
   const hourMsk = new Date(Date.now() + 3 * 3600 * 1000).getUTCHours();
   if (!pull && hourMsk >= AVITO_PULL_AUTOSTART_HOUR_MSK) await startAvitoPull(env, date, false);
-  // Finish any day's pull that didn't fit in its request's waitUntil — yesterday's or one
-  // the owner started for an earlier date from the panel (pull records expire after 7 days).
+  // Continue unfinished pulls and retry rate-limited rows, including dates opened from the panel.
   const { keys } = await kv.list({ prefix: 'avitoPull:' });
   // The cron has minutes, not waitUntil's ~30 s: up to 4 min per pull, 10 min in all.
   const started = Date.now();
@@ -8767,11 +8806,14 @@ async function atAvitoDay(env, pull) {
     if (p.avitoPullOff) return { projectId: p.id, off: 'не подтягивается — включите в «Кабинеты Авито»' };
     const r = pull && pull.results && pull.results[p.id];
     if (!r) return { projectId: p.id, off: pending.has(p.id) ? 'загружается…' : '—' };
-    if (r.views == null && r.contacts == null && r.spend == null) return { projectId: p.id, off: r.errors && r.errors.length ? 'ошибка Авито' : 'нет данных' };
+    const nextRetry = avitoPullRetryAt(pull, p.id);
+    if (r.views == null && r.contacts == null && r.spend == null && !nextRetry && !pending.has(p.id)) return { projectId: p.id, off: r.errors && r.errors.length ? 'ошибка Авито' : 'нет данных' };
     const spendError = r.spend == null ? ((r.errors || []).find((e) => e.startsWith('Статистика v2')) || 'Авито не вернул расход') : null;
-    return { projectId: p.id, views: r.views, contacts: r.contacts, spend: r.spend, spendError, advance: r.advance != null ? r.advance : r.wallet != null ? r.wallet : null, error: r.errors && r.errors.length ? r.errors[0] : null };
+    const retryAt = pending.has(p.id) ? null : nextRetry;
+    return { projectId: p.id, views: r.views, contacts: r.contacts, spend: r.spend, spendError, retryAt, advance: r.advance != null ? r.advance : r.wallet != null ? r.wallet : null, error: r.errors && r.errors.length ? r.errors[0] : null };
   });
-  return { date: pull ? pull.date : null, status: pull ? pull.status : 'none', finishedAt: pull ? pull.finishedAt : null, rows };
+  const retries = rows.map((r) => r.retryAt).filter((at) => at != null);
+  return { date: pull ? pull.date : null, status: pull ? pull.status : 'none', finishedAt: pull ? pull.finishedAt : null, retryAt: retries.length ? Math.min(...retries) : null, rows };
 }
 async function atAnalyticsApi(env, ctx, url, action, body) {
   const kv = env.AGENCY_DASHBOARD_KV;

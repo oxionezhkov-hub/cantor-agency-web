@@ -4911,12 +4911,15 @@ async function openAnAvito(date, force) {
       tot.views += r.views || 0; tot.contacts += r.contacts || 0; tot.spend += r.spend || 0; if (r.spend == null) tot.noSpend += 1;
       const low = r.advance != null && r.advance < 1500;
       const n = (v) => (v == null ? '—' : anNum(v));
-      return `<tr><td>${esc(p.name)}</td><td>${n(r.views)}</td><td>${n(r.contacts)}</td>${r.spend == null ? `<td class="err" title="${esc(r.spendError || '')}">ошибка</td>` : `<td>${anMoney(r.spend)}</td>`}<td class="${low ? 'low' : ''}">${anMoney(r.advance)}</td></tr>`;
+      const rateLimited = /^Статистика v2: avito_429\b/.test(r.spendError || '');
+      const missingSpend = r.retryAt ? 'Автоповтор' : rateLimited ? 'Лимит Авито' : 'ошибка';
+      const reason = rateLimited ? 'Авито временно ограничило запросы статистики' : r.spendError || '';
+      return `<tr><td>${esc(p.name)}</td><td>${n(r.views)}</td><td>${n(r.contacts)}</td>${r.spend == null ? `<td class="${r.retryAt ? 'muted' : 'err'}" title="${esc(reason)}">${missingSpend}</td>` : `<td>${anMoney(r.spend)}</td>`}<td class="${low ? 'low' : ''}">${anMoney(r.advance)}</td></tr>`;
     }).join('');
     const sub = !pr ? 'Загружаю…' : pr.status === 'running' ? 'Собираю данные из кабинетов…' : pr.finishedAt ? `Собрано в ${fmtTime(Date.parse(pr.finishedAt))}` : '';
     return `<div class="an-av-top"><label class="label" for="anAvDate">За дату</label><input class="input" type="date" id="anAvDate" value="${AN.avDate}" max="${anYesterday()}"><div class="an-av-sub">${esc(sub)}</div></div>
       <div class="an-mini-wrap"><table class="an-mini"><thead><tr><th>Клиент</th><th>Просмотры</th><th>Контакты</th><th>Бюджет</th><th>Аванс сейчас</th></tr></thead><tbody>${rows}${pr ? `<tr class="tot"><td>Итого</td><td>${anNum(tot.views)}</td><td>${anNum(tot.contacts)}</td><td>${anMoney(tot.spend)}</td><td></td></tr>` : ''}</tbody></table></div>
-      ${pr && tot.noSpend ? `<div class="an-note">${ico('flag', 'ic-sm')}<span>Авито не отдал расход по ${tot.noSpend} ${tot.noSpend === 1 ? 'клиенту' : 'клиентам'} — у них бюджет не внесётся (останется прежним). Нажмите «Загрузить заново» позже.</span></div>` : ''}`;
+      ${pr && tot.noSpend ? `<div class="an-note">${ico('flag', 'ic-sm')}<span>${pr.retryAt ? 'Сервис автоматически запросит недостающий расход после паузы.' : 'По строкам без расхода в таблице сохранится прежний бюджет.'}</span></div>` : ''}`;
   };
   const ready = () => AN.avRows && AN.avRows.status === 'done';
   const draw = () => anDrawer('Подтянуть', body(), `<button class="btn btn-ghost" data-an="av-reload" ${AN.avRows && !ready() ? 'disabled' : ''}>${ico('refresh', 'ic-sm')}Загрузить заново</button><button class="btn btn-primary" data-an="av-apply" ${ready() ? '' : 'disabled'}>Внести в таблицу</button>`,
@@ -4930,6 +4933,7 @@ async function openAnAvito(date, force) {
       AN.avRows = res.data;
       draw();
       if (res.data.status === 'running') anAvitoTimer = setTimeout(() => tick(true), 5000);
+      else if (res.data.retryAt) anAvitoTimer = setTimeout(() => tick(true), Math.max(5000, res.data.retryAt - Date.now()));
     } catch (e) { if ($('anAvDate')) toast('Не получилось загрузить — нет связи'); }
   };
   tick(false);
