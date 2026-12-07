@@ -10,6 +10,7 @@ import {
 import { AdminAccess } from "@/features/cabinet-admin/AdminAccess";
 import { OwnerChecklist } from "@/features/cabinet-admin/OwnerChecklist";
 import { CommentQueue } from "@/features/comments/CommentQueue";
+import { StaffAccess } from "@/features/cabinet-admin/StaffAccess";
 import { CabinetAccess } from "@/features/cabinet-admin/CabinetAccess";
 import { validateServiceSearch } from "@/features/service/sections";
 import "./styles.css";
@@ -45,6 +46,11 @@ const cabinetRoute = createRoute({
   path: "/cabinet",
   component: () => <CabinetAccess entry section="today" />,
 });
+const staffRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/staff",
+  component: StaffAccess,
+});
 const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
@@ -52,6 +58,7 @@ const router = createRouter({
     adminChecklistRoute,
     adminCommentsRoute,
     cabinetRoute,
+    staffRoute,
   ]),
 });
 const target = document.getElementById("root");
