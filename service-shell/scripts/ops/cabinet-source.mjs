@@ -1,6 +1,7 @@
 import { observedMessengerMedia } from "./cabinet-messenger-media.mjs";
 const origin = "https://api.avito.ru";
 export const PAGE_SIZE = 25;
+export const LISTING_STAT_BATCH = 1000;
 export const IMPORT_STEPS_PER_BATCH = 400;
 const text = (v, length) => (typeof v === "string" ? v.slice(0, length) : "");
 const date = (value) => {
@@ -182,7 +183,7 @@ export async function readListingStatistics(env, token, userId, adIds, now = Dat
   const from = new Date(now + 3 * 3600000 - 14 * 86400000).toISOString().slice(0, 10);
   const to = new Date(now + 3 * 3600000 - 86400000).toISOString().slice(0, 10);
   // The official statistics route accepts 1,000 listing IDs per request.
-  const limit = 1000;
+  const limit = LISTING_STAT_BATCH;
   const requested = new Set(
     adIds.filter((id) => /^\d+$/.test(id) && Number.isSafeInteger(Number(id))).slice(0, limit),
   );

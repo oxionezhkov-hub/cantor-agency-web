@@ -49,8 +49,6 @@ export function canonicalAvitoProfile(value) {
     u.username ||
     u.password ||
     u.port ||
-    u.search ||
-    u.hash ||
     !["avito.ru", "www.avito.ru"].includes(u.hostname)
   )
     return null;
@@ -66,21 +64,21 @@ export async function observedMessengerMedia(
   ownerId = numeric(ownerId);
   if (!ownerId) return undefined;
   let avatar;
+  let avatarRemoved = false;
+  const ownProfile = canonicalAvitoProfile(ownerProfileUrl);
   for (const user of (Array.isArray(chat.users) ? chat.users : []).slice(0, 10)) {
     const profile = user.public_user_profile;
     if (!profile) continue;
-    const ownProfile = canonicalAvitoProfile(ownerProfileUrl),
-      userProfile = canonicalAvitoProfile(profile.url);
-    const numericContradiction = [numeric(user.id), numeric(profile.user_id)].some(
-      (value) => value && value !== ownerId,
-    );
-    if (numericContradiction) continue;
+    const userProfile = canonicalAvitoProfile(profile.url);
+    const participantIds = [numeric(user.id), numeric(profile.user_id)];
+    if (participantIds.some((value) => value && value !== ownerId)) continue;
+    if (ownProfile && userProfile && userProfile !== ownProfile) continue;
     const byId =
       numeric(user.id) === ownerId &&
       (profile.user_id == null || numeric(profile.user_id) === ownerId);
     const byOfficialProfile = Boolean(ownProfile && userProfile === ownProfile);
     if (!byId && !byOfficialProfile) continue;
-    if (ownProfile && profile.url != null && userProfile !== ownProfile) continue;
+    if (profile.avatar === null) avatarRemoved = true;
     const images = profile.avatar?.images;
     const url = [
       images?.["256x256"],
@@ -115,43 +113,57 @@ export async function observedMessengerMedia(
             : null,
       }
     : undefined;
-  return avatar || thumbnail
+  return avatar || avatarRemoved || thumbnail
     ? {
         ownerId,
         observedAt: new Date(now).toISOString(),
-        ...(avatar ? { avatar } : {}),
+        ...(avatar ? { avatar } : avatarRemoved ? { avatarRemoved: true } : {}),
         ...(thumbnail ? { thumbnail } : {}),
       }
     : undefined;
 }
-export function projectMessengerMedia(chats, ownedAdIds, ownerId) {
+const valid = (asset) =>
+  asset && /^[a-f0-9]{64}$/.test(asset.key || "") && safeAvitoImage(asset.url) === asset.url;
+
+export function newestVerifiedAvatar(chats, ownerId, previous = null) {
+  ownerId = numeric(ownerId);
+  let latest = previous?.ownerId === ownerId ? previous : null;
+  for (const { ownedMedia: media } of chats) {
+    if (!ownerId || media?.ownerId !== ownerId || !Number.isFinite(Date.parse(media.observedAt)))
+      continue;
+    if (!valid(media.avatar) && media.avatarRemoved !== true) continue;
+    if (latest && Date.parse(latest.observedAt) > Date.parse(media.observedAt)) continue;
+    latest = {
+      ownerId,
+      observedAt: media.observedAt,
+      ...(valid(media.avatar) ? { avatar: media.avatar } : { avatarRemoved: true }),
+    };
+  }
+  return latest;
+}
+export function projectMessengerMedia(chats, ownedAdIds, ownerId, lastAvatar = null) {
   ownerId = numeric(ownerId);
   const known = new Set(ownedAdIds.map(String));
   const assets = new Map(),
     thumbs = {};
-  let avatar = null;
-  // Imported chats are already bounded by the cabinet importer; keep this projection bounded too.
+  const latest = newestVerifiedAvatar(chats, ownerId, lastAvatar);
+  const avatar =
+    latest?.avatar && valid(latest.avatar)
+      ? {
+          ...latest.avatar,
+          ownerId,
+          kind: "avatar",
+          itemId: null,
+          observedAt: latest.observedAt,
+        }
+      : null;
+  if (avatar) assets.set(avatar.key, avatar);
   const sorted = chats
-    .slice(0, 1000)
-    .sort(
-      (a, b) =>
-        Date.parse(b.ownedMedia?.observedAt || "") - Date.parse(a.ownedMedia?.observedAt || ""),
-    );
+    .filter(({ ownedMedia }) => ownedMedia?.thumbnail)
+    .sort((a, b) => Date.parse(b.ownedMedia.observedAt) - Date.parse(a.ownedMedia.observedAt));
   for (const chat of sorted) {
     const media = chat.ownedMedia;
-    if (!ownerId || media?.ownerId !== ownerId) continue;
-    const valid = (asset) =>
-      asset && /^[a-f0-9]{64}$/.test(asset.key || "") && safeAvitoImage(asset.url) === asset.url;
-    if (!avatar && valid(media.avatar)) {
-      avatar = {
-        ...media.avatar,
-        ownerId,
-        kind: "avatar",
-        itemId: null,
-        observedAt: media.observedAt,
-      };
-      assets.set(avatar.key, avatar);
-    }
+    if (!ownerId || media.ownerId !== ownerId) continue;
     const thumb = media.thumbnail;
     if (
       valid(thumb) &&
@@ -164,7 +176,7 @@ export function projectMessengerMedia(chats, ownedAdIds, ownerId) {
       assets.set(asset.key, asset);
     }
   }
-  return { avatar, thumbs, assets };
+  return { avatar, avatarRemoved: latest?.avatarRemoved === true, thumbs, assets };
 }
 export async function fetchOwnedAvitoImage(asset, fetcher = fetch) {
   const url = safeAvitoImage(asset?.url);

@@ -7,7 +7,7 @@ import {
 import { messageContinuation } from "./cabinet-import-progress.mjs";
 import { readOwnedFeedMedia } from "./cabinet-owned-feed-media.mjs";
 import { STAFF_SCHEMA, staffCommand } from "./staff-storage.mjs";
-import { projectMessengerMedia } from "./cabinet-messenger-media.mjs";
+import { newestVerifiedAvatar, projectMessengerMedia } from "./cabinet-messenger-media.mjs";
 import { readLinkedFeed } from "./cabinet-linked-feed.mjs";
 import {
   initialCabinetAiSettings,
@@ -29,6 +29,7 @@ import {
   checkConnection,
   getToken,
   IMPORT_STEPS_PER_BATCH,
+  LISTING_STAT_BATCH,
   PAGE_SIZE,
   readAdvance,
   readBalance,
@@ -385,6 +386,8 @@ export class CabinetStorage extends DurableObject {
       fingerprints: [],
       messageResume: null,
       messageCompleteHead: null,
+      metricCursor: null,
+      metricReadAt: null,
       legacyCompleteMessages:
         previous.legacyCompleteMessages ?? previous.coverage?.messages?.complete ?? false,
     });
@@ -442,6 +445,7 @@ export class CabinetStorage extends DurableObject {
       this.records("chats"),
       this.records("ads").map((a) => a.id),
       this.connection(identity.workspaceId)?.userId,
+      this.summaryItem("verified-avatar"),
     );
     return projection.assets.get(key) || null;
   }
@@ -617,6 +621,8 @@ export class CabinetStorage extends DurableObject {
         const value = await checkConnection(this.env, token, userId);
         this.storeSummaryItem(phase, value);
         job.phase = "ads";
+      } else if (phase === "ad-metrics") {
+        await this.readListingStatsPage(job, token, userId);
       } else if (readSections.includes(phase)) {
         const value = await this.readSummarySection(phase, token, userId, job.id);
         if (phase === "media" || phase === "autoload") this.storeLinkedMaterials(phase, value);
@@ -641,6 +647,13 @@ export class CabinetStorage extends DurableObject {
           this.summaryItem("profile")?.profileUrl,
         );
         this.ctx.storage.transactionSync(() => {
+          if (job.phase === "chats") {
+            const previous =
+              this.summaryItem("verified-avatar") ||
+              newestVerifiedAvatar(this.records("chats"), userId);
+            const verified = newestVerifiedAvatar(batch.items, userId, previous);
+            if (verified) this.storeSummaryItem("verified-avatar", verified);
+          }
           const parent = job.phase === "messages" ? job.chatId : "";
           const fingerprint = batch.items.map(({ id }) => id).join(",");
           const fingerprints = job.fingerprints || [];
@@ -666,8 +679,11 @@ export class CabinetStorage extends DurableObject {
             job.page > previousPage ? [...fingerprints.slice(-7), fingerprint] : [];
         });
       }
-      if (phase !== "media") job.observed = { ...job.observed, [phase]: nowIso() };
-      if (job.unavailable && phase !== "messages") delete job.unavailable[phase];
+      const listingMetricsComplete = phase !== "ad-metrics" || job.phase !== phase;
+      if (phase !== "media" && listingMetricsComplete)
+        job.observed = { ...job.observed, [phase]: nowIso() };
+      if (job.unavailable && phase !== "messages" && listingMetricsComplete)
+        delete job.unavailable[phase];
       job.steps++;
       job.attempts = 0;
       job.error = null;
@@ -708,6 +724,11 @@ export class CabinetStorage extends DurableObject {
         job.unavailable = errors;
         job.attempts = 0;
         if (readSections.includes(skipped)) {
+          if (skipped === "ad-metrics") {
+            this.sql.exec("DELETE FROM items WHERE kind='ad-metric-stage' AND parent=''");
+            job.metricCursor = null;
+            job.metricReadAt = null;
+          }
           if (skipped === "stats") {
             job.coverage = { ...job.coverage, stats: { complete: false } };
           }
@@ -766,6 +787,41 @@ export class CabinetStorage extends DurableObject {
       tutorFacts: Boolean(feed?.advertisedTutorFacts),
     };
   }
+  async readListingStatsPage(job, token, userId) {
+    const ids = this.rows(
+      "SELECT id FROM items WHERE kind='ads' AND parent='' AND id>? ORDER BY id LIMIT ?",
+      job.metricCursor || "",
+      LISTING_STAT_BATCH + 1,
+    ).map(({ id }) => id);
+    const page = ids.slice(0, LISTING_STAT_BATCH);
+    const readAt = job.metricReadAt ?? Date.now();
+    const { from, to, items } = await readListingStatistics(this.env, token, userId, page, readAt);
+    this.ctx.storage.transactionSync(() => {
+      if (!job.metricCursor)
+        this.sql.exec("DELETE FROM items WHERE kind='ad-metric-stage' AND parent=''");
+      for (const row of items)
+        this.sql.exec(
+          "INSERT OR REPLACE INTO items VALUES ('ad-metric-stage','',?,?)",
+          row.adId,
+          encode(row),
+        );
+      if (ids.length > page.length) {
+        job.metricCursor = page.at(-1);
+        job.metricReadAt = readAt;
+      } else {
+        this.sql.exec("DELETE FROM items WHERE kind='ad-metric' AND parent=''");
+        this.sql.exec(
+          "UPDATE items SET kind='ad-metric' WHERE kind='ad-metric-stage' AND parent=''",
+        );
+        this.storeSummaryItem("ad-metrics", { from, to, paged: true });
+        job.metricCursor = null;
+        job.metricReadAt = null;
+        job.observed = { ...job.observed, "ad-metrics": nowIso() };
+        this.advanceSummary(job);
+      }
+      this.storeJob(job);
+    });
+  }
   async readSummarySection(phase, token, userId, accountId) {
     if (phase === "stats") return readStatistics(this.env, token, userId);
     if (phase === "balance") return readBalance(this.env, token, userId);
@@ -780,7 +836,6 @@ export class CabinetStorage extends DurableObject {
     const ads = this.rows("SELECT id FROM items WHERE kind='ads' AND parent=''").map(
       ({ id }) => id,
     );
-    if (phase === "ad-metrics") return readListingStatistics(this.env, token, userId, ads);
     const historical = await historicalDobryninaMedia(this.env, accountId, ads, digest);
     const feed = await readOwnedFeedMedia(
       this.env.CABINET_LEGACY_ACCOUNTS,
@@ -1091,19 +1146,28 @@ export class CabinetStorage extends DurableObject {
       this.records("chats"),
       ads.map((a) => a.id),
       this.connection(job.id).userId,
+      summary["verified-avatar"],
     );
     return {
       ...summary.stats,
       balance: summary.balance,
       feed: summary.autoload || undefined,
-      adMetrics: summary["ad-metrics"] || undefined,
+      adMetrics: summary["ad-metrics"]?.paged
+        ? {
+            from: summary["ad-metrics"].from,
+            to: summary["ad-metrics"].to,
+            items: this.records("ad-metric"),
+          }
+        : summary["ad-metrics"] || undefined,
       workspaceId: job.id,
       tutor: this.connection(job.id).name,
       tutorAvatarUrl: portrait
         ? `/api/cabinet/media?key=${portrait.key}`
         : messengerMedia.avatar
           ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
-          : summary.media?.avatarUrl,
+          : messengerMedia.avatarRemoved
+            ? undefined
+            : summary.media?.avatarUrl,
       tutorProfile,
       profileFacts: {
         confirmed: summary.profile || null,
@@ -1139,7 +1203,7 @@ export class CabinetStorage extends DurableObject {
           ? "owner-confirmed"
           : messengerMedia.avatar
             ? "official-messenger"
-            : summary.media?.avatarUrl
+            : !messengerMedia.avatarRemoved && summary.media?.avatarUrl
               ? "historical"
               : "unavailable",
         thumbnailAds: Object.keys(messengerMedia.thumbs).length,

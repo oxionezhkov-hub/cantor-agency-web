@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   safeAvitoImage,
   observedMessengerMedia,
+  newestVerifiedAvatar,
   projectMessengerMedia,
   fetchOwnedAvitoImage,
   mediaChecksum,
@@ -294,4 +295,44 @@ test("numeric owner ID does not override a contradictory self profile URL", asyn
     ).avatar,
     undefined,
   );
+});
+
+test("verified avatar survives omitted chat data, and explicit removal and replacement win", async () => {
+  const valid = await observedMessengerMedia(chat(), own, Date.parse("2026-12-01"));
+  const old = [{ itemId: ad, ownedMedia: valid }];
+  const saved = newestVerifiedAvatar(old, own);
+  assert.equal(projectMessengerMedia([], [ad], own, saved).avatar.url, valid.avatar.url);
+  assert.equal(projectMessengerMedia([], [ad], "303", saved).avatar, null);
+
+  const omitted = chat();
+  delete omitted.users[1].public_user_profile.avatar;
+  const missing = await observedMessengerMedia(omitted, own, Date.parse("2026-12-02"));
+  assert.equal(
+    projectMessengerMedia([{ ownedMedia: missing }], [ad], own, saved).avatar.key,
+    valid.avatar.key,
+  );
+
+  omitted.users[1].public_user_profile.avatar = null;
+  const removed = await observedMessengerMedia(omitted, own, Date.parse("2026-12-03"));
+  const tombstone = newestVerifiedAvatar([{ ownedMedia: removed }], own, saved);
+  assert.equal(projectMessengerMedia(old, [ad], own, tombstone).avatar, null);
+  const updated = chat();
+  updated.users[1].public_user_profile.avatar.default =
+    "https://www.avito.st/image/1/replacement.jpg";
+  const fresh = await observedMessengerMedia(updated, own, Date.parse("2026-12-04"));
+  assert.notEqual(
+    projectMessengerMedia([{ ownedMedia: fresh }], [ad], own, tombstone).avatar.key,
+    valid.avatar.key,
+  );
+});
+
+test("tracking URLs do not invalidate exact numeric ownership or override a conflicting official profile", async () => {
+  const owned = "https://www.avito.ru/user/" + "a".repeat(32) + "/profile";
+  const raw = chat();
+  raw.users[1].public_user_profile.url = owned + "?src=messenger";
+  assert((await observedMessengerMedia(raw, own, Date.now(), owned))?.avatar);
+  raw.users[1].public_user_profile.url = "https://www.avito.ru/messages";
+  assert((await observedMessengerMedia(raw, own, Date.now(), owned))?.avatar);
+  raw.users[1].public_user_profile.url = "https://www.avito.ru/user/" + "b".repeat(32);
+  assert.equal((await observedMessengerMedia(raw, own, Date.now(), owned))?.avatar, undefined);
 });
