@@ -787,12 +787,19 @@ export class CabinetStorage extends DurableObject {
       this.summaryItem("autoload-mapping"),
     );
     if (!historical && !feed) return null;
+    const adPhotos = { ...historical?.adPhotos };
+    const feedPhotoCoverage = {};
+    for (const [id, photos] of Object.entries(feed?.adPhotos || {})) {
+      if (photos.length < (adPhotos[id]?.length || 0)) continue;
+      adPhotos[id] = photos;
+      feedPhotoCoverage[id] = feed.photoCoverage[id];
+    }
     return {
       ...historical,
       descriptions: historical?.descriptions || [],
-      adPhotos: { ...historical?.adPhotos, ...feed?.adPhotos },
-      feedAssets: feed?.assets || [],
-      feedPhotoCoverage: feed?.photoCoverage || {},
+      adPhotos,
+      feedAssets: (feed?.assets || []).filter(({ adId }) => feedPhotoCoverage[adId]),
+      feedPhotoCoverage,
       feedCoverage: feed?.coverage,
     };
   }
