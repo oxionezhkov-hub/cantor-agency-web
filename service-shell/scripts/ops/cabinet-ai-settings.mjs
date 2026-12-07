@@ -25,15 +25,23 @@ const startingScenarios = [
   },
 ];
 export async function readVerifiedAiHistory(env, workspaceId) {
-  if (workspaceId !== verifiedHistoryWorkspace || env.CABINET_SOURCE_MODE === "synthetic")
+  if (
+    typeof workspaceId !== "string" ||
+    !/^[a-f0-9]{12}$/.test(workspaceId) ||
+    env.CABINET_SOURCE_MODE === "synthetic"
+  )
     return null;
-  const source = env.CABINET_DOBRYNINA_AI ?? env.CABINET_LEGACY_ACCOUNTS;
+  const isDobrynina = workspaceId === verifiedHistoryWorkspace;
+  const source = (isDobrynina ? env.CABINET_DOBRYNINA_AI : null) ?? env.CABINET_LEGACY_ACCOUNTS;
   if (!source) return null;
-  const stored = await source.get("aisales:prompt:6c974a5d5326", "json");
-  const record =
-    stored && typeof stored === "object"
-      ? { ...protectedDobryninaDefaults, ...stored }
-      : protectedDobryninaDefaults;
+  const stored = await source.get(`aisales:prompt:${workspaceId}`, "json");
+  const valid = stored && typeof stored === "object" && !Array.isArray(stored);
+  const record = isDobrynina
+    ? { ...protectedDobryninaDefaults, ...(valid ? stored : {}) }
+    : valid
+      ? stored
+      : null;
+  if (!record) return null;
   const history = {};
   for (const key of ["system", "knowledge"]) {
     if (text(record[key], 16000) && record[key].trim()) history[key] = record[key];
@@ -44,7 +52,11 @@ export async function readVerifiedAiHistory(env, workspaceId) {
       (item) => item && ["title", "when", "text"].every((key) => typeof item[key] === "string"),
     )
   ) {
-    const scripts = JSON.stringify(record.scripts, null, 2);
+    const scripts = JSON.stringify(
+      record.scripts.map(({ title, when, text }) => ({ title, when, text })),
+      null,
+      2,
+    );
     if (scripts.length <= 16000 && record.scripts.length > 0) history.scripts = scripts;
   }
   return Object.keys(history).length ? history : null;

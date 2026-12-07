@@ -151,7 +151,10 @@ test("authenticated named cabinet generation sends scoped settings only to the A
           async aiSettings(token, patch) {
             assert.equal(token, expectedToken);
             if (patch) Object.assign(saved, patch);
-            return { settings: saved };
+            return {
+              settings: saved,
+              profileContext: [{ field: "Предмет", value: "Профильное сведение" }],
+            };
           },
         };
       },
@@ -205,7 +208,7 @@ test("authenticated named cabinet generation sends scoped settings only to the A
   assert.equal((await response.json()).text, "Черновик");
   assert.equal(requests.length, 1);
   const prompt = requests[0].messages[0].content;
-  assert.match(prompt, /Ручная база текущего кабинета/);
+  assert.match(prompt, /Ручная база текущего кабинета[\s\S]*Профильное сведение/);
   assert.match(prompt, /24 декабря 2030/);
   assert.match(prompt, /Согласованный ответ/);
   assert.doesNotMatch(prompt, /Подмена базы клиента|28 декабря|старый текст расписания/);

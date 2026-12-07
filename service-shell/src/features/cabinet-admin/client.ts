@@ -33,6 +33,7 @@ const messages: Record<string, string> = {
   invalid_access_link: "Ссылка доступа недействительна или отозвана.",
   invalid_access_name: "Введите имя сотрудника.",
   ai_unavailable: "Подготовка ответа ИИ пока недоступна для этого кабинета.",
+  invalid_profile: "Проверьте поля и длину текста профиля.",
   invalid_ai_settings: "Проверьте настройки и формат сценариев.",
   invalid_credentials: "Неверный логин или пароль.",
   unauthorized: "Сеанс завершён. Войдите снова.",

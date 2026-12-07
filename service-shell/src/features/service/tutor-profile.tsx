@@ -1,5 +1,5 @@
 import { FileUp } from "lucide-react";
-import { useId, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { getPreviewData } from "./preview-data.ts";
 import {
   parseTutorProfileImport,
@@ -7,22 +7,39 @@ import {
   TUTOR_PROFILE_FIELDS,
   type TutorProfile,
 } from "./tutor-profile-model.ts";
-import { useTutorProfileEditor } from "./tutor-profile-store.ts";
+import {
+  readNamedTutorProfile,
+  readTutorProfile,
+  useTutorProfileEditor,
+} from "./tutor-profile-store.ts";
 import { TutorMaterials } from "./tutor-materials.tsx";
 import "./tutor-profile.css";
 
 export function TutorProfilePage() {
   const { saved, save } = useTutorProfileEditor();
   const [values, setValues] = useState(saved);
+  const [baseline, setBaseline] = useState(saved);
   const [pending, setPending] = useState<Partial<TutorProfile> | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const inputId = useId();
   const inputRequest = useRef(0);
-  const changed = TUTOR_PROFILE_FIELDS.some(({ key }) => values[key].trim() !== saved[key]);
+  const fields = Object.fromEntries(
+    TUTOR_PROFILE_FIELDS.flatMap(({ key }) =>
+      values[key].trim() !== baseline[key] ? [[key, values[key].trim()]] : [],
+    ),
+  );
+  const changed = Object.keys(fields).length > 0;
+  useEffect(() => {
+    if (!changed && !saving) {
+      setValues(saved);
+      setBaseline(saved);
+    }
+  }, [saved, saving, changed]);
   const snapshot = getPreviewData();
-  const editable = !snapshot || snapshot.tutorProfile?.editable === true;
+  const managed = readNamedTutorProfile();
+  const editable = !snapshot || (managed ?? snapshot.tutorProfile)?.editable === true;
 
   async function reviewFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -63,11 +80,13 @@ export function TutorProfilePage() {
             setSaving(true);
             setError("");
             try {
-              if (!(await save(normalized))) {
+              if (!(await save(normalized, fields))) {
                 setError("Кабинет сменился. Откройте настройки снова.");
                 return;
               }
-              setValues(normalized);
+              const actual = readTutorProfile();
+              setValues(actual);
+              setBaseline(actual);
               setNotice(snapshot ? "Профиль сохранён." : "Профиль сохранён для текущего сеанса.");
             } catch (reason) {
               setError(reason instanceof Error ? reason.message : "Не удалось сохранить профиль.");
@@ -82,6 +101,7 @@ export function TutorProfilePage() {
                 <span>{label}</span>
                 <textarea
                   value={values[key]}
+                  placeholder={snapshot?.workspaceId ? "Сведения не указаны" : undefined}
                   rows={key === "cases" ? 4 : 2}
                   maxLength={limit}
                   disabled={!editable || saving}
@@ -91,6 +111,13 @@ export function TutorProfilePage() {
                     setNotice("");
                   }}
                 />
+                {managed?.sources?.[key] && (
+                  <small>
+                    {managed.sources[key] === "manual"
+                      ? "Введено в кабинете"
+                      : "Из ранее сохранённого профиля"}
+                  </small>
+                )}
               </label>
             ))}
           </div>

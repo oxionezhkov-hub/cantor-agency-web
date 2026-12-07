@@ -1,3 +1,5 @@
+import { TUTOR_PROFILE_FIELDS } from "./tutor-profile-model.ts";
+import { useTutorProfile } from "./tutor-profile-store.ts";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -74,6 +76,9 @@ export function AiReplySetup({ onTest }: { onTest: () => void }) {
 export function ProfileFacts() {
   const facts = getPreviewData()?.profileFacts;
   const confirmed = facts?.confirmed;
+  const profile = useTutorProfile();
+  const known = TUTOR_PROFILE_FIELDS.filter(({ key }) => profile[key].trim());
+  const catalog = facts?.catalog;
   return (
     <section className="aim-profile-facts" aria-label="Подтверждённые данные профиля">
       <strong>Подтверждённые данные профиля Авито</strong>
@@ -91,14 +96,47 @@ export function ProfileFacts() {
       ) : (
         <p>Данные профиля пока недоступны.</p>
       )}
-      {Boolean(facts?.suggestions.length) && (
-        <details>
-          <summary>Подсказки из объявлений · требуют проверки</summary>
-          <ul>
-            {facts?.suggestions.map((title) => (
-              <li key={title}>{title}</li>
+      <details>
+        <summary>
+          Сведения о занятиях · {known.length} из {TUTOR_PROFILE_FIELDS.length}
+        </summary>
+        {known.length ? (
+          <dl>
+            {known.map(({ key, label }) => (
+              <div key={key}>
+                <dt>{label}</dt>
+                <dd>{profile[key]}</dd>
+              </div>
             ))}
-          </ul>
+          </dl>
+        ) : (
+          <p>Профиль занятий пока не заполнен.</p>
+        )}
+        <Link to="/" search={{ section: "acc", focus: "tutor" }}>
+          Открыть профиль преподавателя
+        </Link>
+      </details>
+      {catalog && (
+        <details>
+          <summary>
+            Активные объявления
+            {catalog.observedAt || catalog.activeCount > 0
+              ? ` · ${catalog.activeCount} загружено`
+              : ""}
+          </summary>
+          {catalog.examples.length ? (
+            <ul>
+              {catalog.examples.map(({ title, city }) => (
+                <li key={JSON.stringify([title, city])}>
+                  {title}
+                  {city && ` · ${city}`}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Доступных примеров из активных объявлений пока нет.</p>
+          )}
+          <p>Сведения из объявлений можно проверить и внести в профиль преподавателя.</p>
         </details>
       )}
     </section>

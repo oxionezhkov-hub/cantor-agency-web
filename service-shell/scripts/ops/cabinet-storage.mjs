@@ -1,3 +1,9 @@
+import {
+  confirmedProfileContext,
+  projectPublishedTutorAds,
+  projectTutorProfile,
+  savedLegacyTutorProfile,
+} from "./cabinet-tutor-context.mjs";
 import { STAFF_SCHEMA, staffCommand } from "./staff-storage.mjs";
 import { projectMessengerMedia } from "./cabinet-messenger-media.mjs";
 import { readLinkedFeed } from "./cabinet-linked-feed.mjs";
@@ -361,12 +367,29 @@ export class CabinetStorage extends DurableObject {
     const row = this.one("SELECT value FROM items WHERE kind='summary' AND parent='' AND id=?", id);
     return row ? JSON.parse(row.value) : null;
   }
+  async tutorProfile(token, patch) {
+    const identity = this.identify(token);
+    if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
+    const legacy = await savedLegacyTutorProfile(this.env, identity.workspaceId);
+    if (!this.identify(token)) return own("unauthorized", 401);
+    let saved = this.summaryItem("tutor-profile");
+    if (patch) {
+      saved = {
+        fields: { ...saved?.fields, ...patch },
+        updatedAt: Math.max(Date.now(), (saved?.updatedAt ?? 0) + 1),
+      };
+      this.storeSummaryItem("tutor-profile", saved);
+    }
+    return { profile: projectTutorProfile(legacy, saved) };
+  }
   async aiSettings(token, patch) {
     const identity = this.identify(token);
     if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
-    const historical = await readVerifiedAiHistory(this.env, identity.workspaceId).catch(
-      () => null,
-    );
+    const [historical, legacyProfile] = await Promise.all([
+      readVerifiedAiHistory(this.env, identity.workspaceId).catch(() => null),
+      savedLegacyTutorProfile(this.env, identity.workspaceId),
+    ]);
+    if (!this.identify(token)) return own("unauthorized", 401);
     // Re-read after the asynchronous lookup so patches on separate fields compose.
     const stored = this.summaryItem("ai-settings");
     const defaults = initialCabinetAiSettings(
@@ -378,6 +401,9 @@ export class CabinetStorage extends DurableObject {
     return {
       settings,
       models: managedAiModels,
+      profileContext: confirmedProfileContext(
+        projectTutorProfile(legacyProfile, this.summaryItem("tutor-profile")).fields,
+      ),
       ...(historical && stored && settings.source !== "verified-history" ? { historical } : {}),
     };
   }
@@ -857,12 +883,16 @@ export class CabinetStorage extends DurableObject {
       ({ value }) => JSON.parse(value),
     );
   }
-  bootstrap(token) {
+  async bootstrap(token) {
     const identity = this.identify(token);
     if (!identity) return own("unauthorized", 401);
     if (identity.mustChangePassword) return own("password_change_required", 403);
+    const legacyProfile = await savedLegacyTutorProfile(this.env, identity.workspaceId);
+    if (!this.identify(token)) return own("unauthorized", 401);
     const job = this.job();
     const ads = this.records("ads");
+    const tutorProfile = projectTutorProfile(legacyProfile, this.summaryItem("tutor-profile"));
+    const publishedAds = projectPublishedTutorAds(ads, job.observed?.ads);
     const historicalText = new Map(this.records("ad-text").map(({ id, text }) => [id, text]));
     const summary = Object.fromEntries(
       this.rows("SELECT id,value FROM items WHERE kind='summary'").map(({ id, value }) => [
@@ -885,16 +915,11 @@ export class CabinetStorage extends DurableObject {
       tutorAvatarUrl: messengerMedia.avatar
         ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
         : summary.media?.avatarUrl,
+      tutorProfile,
       profileFacts: {
         confirmed: summary.profile || null,
-        suggestions: [
-          ...new Set(
-            ads
-              .filter((ad) => ad.status === "active")
-              .map((ad) => ad.title)
-              .filter(Boolean),
-          ),
-        ].slice(0, 4),
+        catalog: publishedAds,
+        suggestions: publishedAds.examples.map(({ title }) => title),
       },
       liveMoney: {
         wallet: summary.balance
@@ -930,7 +955,7 @@ export class CabinetStorage extends DurableObject {
           Object.values(messengerMedia.thumbs)[0]?.observedAt ||
           summary.media?.observedAt,
       },
-      subject: "",
+      subject: tutorProfile.fields.subject,
       readAt: job.updatedAt,
       catalogAt: job.observed?.ads ? Date.parse(job.observed.ads) : null,
       chatsAt: job.observed?.chats ? Date.parse(job.observed.chats) : null,

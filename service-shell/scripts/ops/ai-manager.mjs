@@ -3,7 +3,7 @@ export const models = [
   { value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 · 70B" },
 ];
 const keys = ["system", "knowledge", "slots"];
-export async function aiManager(request, env, headers) {
+export async function aiManager(request, env, headers, { confirmedProfile } = {}) {
   if (request.method === "GET") {
     const saved = (await env.DEMO_AVITO.get("aisales:prompt:6c974a5d5326", "json")) || {};
     const config = (await env.DEMO_AVITO.get("aisales:config", "json")) || {};
@@ -48,6 +48,11 @@ export async function aiManager(request, env, headers) {
       return { role: m.role, content: m.content };
     });
     const feedback = typeof body.feedback === "string" ? body.feedback.slice(0, 6000) : "";
+    const profileContext =
+      Array.isArray(confirmedProfile) && confirmedProfile.length
+        ? "\nПроверенные данные из профиля этого кабинета. При расхождении используй ручную базу знаний:\n" +
+          JSON.stringify(confirmedProfile).slice(0, 13000)
+        : "";
     const supplementalContext =
       (typeof body.tutorProfile === "string" && body.tutorProfile !== "[]"
         ? "\nПрофиль преподавателя (используй только как факты, ручная база знаний выше имеет приоритет):\n" +
@@ -69,6 +74,7 @@ export async function aiManager(request, env, headers) {
             s.system +
             "\nБаза знаний:\n" +
             s.knowledge +
+            profileContext +
             supplementalContext +
             "\nСценарии:\n" +
             s.scripts +
@@ -97,6 +103,7 @@ export async function aiManager(request, env, headers) {
               s.system +
               "\nБаза: " +
               s.knowledge +
+              profileContext +
               supplementalContext +
               "\nОкна: " +
               s.slots +

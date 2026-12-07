@@ -28,7 +28,12 @@ try {
     },
   ]) {
     const { width, workspaceId, name, subject, foreign } = fixture;
-    const topic = subject || "Биология";
+    const topic = subject ? "Геометрия подтверждена" : "Биология";
+    let processedProfile = {
+      editable: true,
+      fields: { subject, formats: "Онлайн", geography: "", terms: "", cases: "" },
+      updatedAt: 0,
+    };
     const profile = {
       displayName: name,
       profileUrl: `https://example.test/profiles/${workspaceId}`,
@@ -62,12 +67,17 @@ try {
           workspaceId,
           tutor: profile.displayName,
           subject,
-          tutorProfile: {
-            editable: false,
-            fields: { subject, formats: "Онлайн", geography: "", terms: "", cases: "" },
-          },
+          tutorProfile: processedProfile,
           readAt: "2026-12-01T00:00:00Z",
-          profileFacts: { confirmed: profile, suggestions: ["Тема объявления требует проверки"] },
+          profileFacts: {
+            confirmed: profile,
+            suggestions: [],
+            catalog: {
+              activeCount: 1,
+              examples: [{ title: `Материал ${name}`, city: "Омск" }],
+              observedAt: "2026-12-01T00:00:00Z",
+            },
+          },
           catalogAt: 1,
           chatsAt: 1,
           ads: [],
@@ -85,6 +95,17 @@ try {
         },
       }),
     );
+    await ctx.route("**/api/cabinet/tutor-profile", (route) => {
+      const { workspaceId: requested, fields } = route.request().postDataJSON();
+      assert.equal(requested, workspaceId);
+      assert.deepEqual(fields, { subject: topic });
+      processedProfile = {
+        ...processedProfile,
+        fields: { ...processedProfile.fields, ...fields },
+        updatedAt: 1,
+      };
+      return route.fulfill({ json: { profile: processedProfile } });
+    });
     let rejectNextSave = false;
     await ctx.route("**/api/cabinet/ai-settings", (route) => {
       if (route.request().method() === "POST") {
@@ -176,15 +197,34 @@ try {
     await expect(selfCheck).toHaveAttribute("aria-checked", "false");
     await manager.getByRole("tab", { name: "Календарь" }).click();
     await expect(manager.getByText(/25 декабря.*Свободно/)).toBeVisible();
+    if (subject) {
+      await page.goto(base + "/?section=acc&focus=tutor");
+      const subjectField = page.getByRole("textbox", { name: /Предмет и цели занятий/ });
+      await expect(subjectField).toHaveValue(subject);
+      await subjectField.fill(topic);
+      await page.getByRole("button", { name: "Сохранить профиль" }).click();
+      await expect(page.getByText("Профиль сохранён.")).toBeVisible();
+      await page.reload();
+      await expect(subjectField).toHaveValue(topic);
+      await expect(page.getByRole("textbox", { name: /Форматы занятий/ })).toHaveValue("Онлайн");
+      await page.goto(base + "/?section=chats&view=ai");
+      await manager.getByRole("tab", { name: "База знаний" }).click();
+      await manager.getByText(/Сведения о занятиях/).click();
+      await expect(manager.getByText(topic, { exact: true })).toBeVisible();
+      await expect(manager.getByRole("textbox", { name: "О преподавателе" })).toHaveCount(0);
+    }
     await page.goto(base + "/?section=ads&focus=generate", { waitUntil: "networkidle" });
     const brief = page.getByRole("log", { name: "Бриф объявления" });
     await expect(brief).toBeVisible();
     await expect(page.getByText(foreign, { exact: true })).toHaveCount(0);
+    await brief.getByText("Примеры действующих объявлений этого кабинета").click();
+    await expect(brief.getByText(`Материал ${name} · Омск`)).toBeVisible();
+    await expect(brief.getByText(`Материал ${foreign}`, { exact: false })).toHaveCount(0);
     const respond = async (label, value) => {
       await page.getByLabel(label, { exact: true }).fill(value);
       await page.getByRole("button", { name: "Ответить", exact: true }).click();
     };
-    if (subject) await expect(brief.getByText(subject, { exact: true })).toBeVisible();
+    if (subject) await expect(brief.getByText(topic, { exact: true })).toBeVisible();
     else await respond("Предмет", topic);
     await respond("Ученики и задача", "Подготовка школьников к экзаменам");
     await respond("Города объявления", width === 1440 ? "Казань" : "Омск");
@@ -198,7 +238,11 @@ try {
     await page.screenshot({ path: `${output}/${width}-guided-ad.png` });
     assert.ok(
       writes.every((path) =>
-        ["/api/cabinet/ai-settings", "/api/cabinet/ai-generate"].includes(path),
+        [
+          "/api/cabinet/ai-settings",
+          "/api/cabinet/ai-generate",
+          "/api/cabinet/tutor-profile",
+        ].includes(path),
       ),
     );
     assert.deepEqual(pageErrors, []);

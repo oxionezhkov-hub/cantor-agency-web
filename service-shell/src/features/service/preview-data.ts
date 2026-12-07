@@ -79,7 +79,12 @@ export type CabinetImportStatus = {
 };
 export type PreviewSnapshot = {
   importStatus?: CabinetImportStatus;
-  tutorProfile?: { fields: TutorProfile; editable?: boolean };
+  tutorProfile?: {
+    fields: TutorProfile;
+    editable?: boolean;
+    updatedAt?: number | null;
+    sources?: Partial<Record<keyof TutorProfile, "manual" | "saved-profile" | null>>;
+  };
   adMetrics?: {
     from: string;
     to: string;
@@ -101,6 +106,11 @@ export type PreviewSnapshot = {
   profileFacts?: {
     confirmed: { displayName: string; profileUrl: string } | null;
     suggestions: string[];
+    catalog?: {
+      activeCount: number;
+      examples: { title: string; city: string }[];
+      observedAt: string | null;
+    };
   };
   workspaceId?: string;
   live?: Record<string, LiveMeta>;

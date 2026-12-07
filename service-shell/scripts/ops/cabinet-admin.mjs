@@ -1,3 +1,4 @@
+import { cabinetProfilePatch } from "./cabinet-tutor-context.mjs";
 import { fetchOwnedAvitoImage } from "./cabinet-messenger-media.mjs";
 import { aiManager } from "./ai-manager.mjs";
 import { normalizeCabinetAiSettings } from "./cabinet-ai-settings.mjs";
@@ -460,11 +461,13 @@ export async function cabinetApi(request, env) {
     method === "POST"
       ? await readBody(
           request,
-          path === "/api/cabinet/ai-settings"
-            ? 128_000
-            : path === "/api/cabinet/ai-generate"
-              ? 60_000
-              : undefined,
+          path === "/api/cabinet/tutor-profile"
+            ? 48_000
+            : path === "/api/cabinet/ai-settings"
+              ? 128_000
+              : path === "/api/cabinet/ai-generate"
+                ? 60_000
+                : undefined,
         )
       : null;
   if (method === "POST" && !body) return fail("invalid_request");
@@ -684,6 +687,14 @@ export async function cabinetApi(request, env) {
       "set-cookie": cookie("cantor_test_session", `${workspaceId}.${data.token}`, 43200),
     });
   }
+  if (path === "/api/cabinet/tutor-profile" && method === "GET") {
+    return asResult(await stub.tutorProfile(token));
+  }
+  if (path === "/api/cabinet/tutor-profile" && method === "POST") {
+    if (body.workspaceId !== workspaceId) return fail("cabinet_scope_required", 403);
+    const patch = cabinetProfilePatch(body.fields);
+    return patch ? asResult(await stub.tutorProfile(token, patch)) : fail("invalid_profile");
+  }
   if (path === "/api/cabinet/ai-settings" && method === "GET") {
     return asResult(await stub.aiSettings(token));
   }
@@ -745,6 +756,7 @@ export async function cabinetApi(request, env) {
       }),
       env,
       publicHeaders,
+      { confirmedProfile: scoped.profileContext },
     );
   }
   if (path === "/api/cabinet/refresh" && method === "POST") {

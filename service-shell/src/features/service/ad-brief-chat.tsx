@@ -1,3 +1,4 @@
+import { getPreviewData } from "./preview-data.ts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   briefQuestions,
@@ -31,6 +32,7 @@ export function AdBriefChat({
   const question = briefQuestions.find(
     (item) => !brief[item.key] && !exchanges.some(({ question }) => question.key === item.key),
   );
+  const catalog = getPreviewData()?.profileFacts?.catalog;
   const profileFacts = [
     ["Предмет", profile.subject],
     ["Формат", profile.formats],
@@ -72,6 +74,19 @@ export function AdBriefChat({
             </dl>
           </div>
         )}
+        {catalog?.examples.length ? (
+          <details className="ac-brief-message">
+            <summary>Примеры действующих объявлений этого кабинета</summary>
+            <ul>
+              {catalog.examples.map(({ title, city }) => (
+                <li key={JSON.stringify([title, city])}>
+                  {title}
+                  {city && ` · ${city}`}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {exchanges.map(({ question, answer }) => (
           <div className="ac-brief-exchange" key={question.key}>
             <p className="ac-brief-message">{question.prompt}</p>
