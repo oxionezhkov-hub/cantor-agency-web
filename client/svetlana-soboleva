@@ -651,27 +651,33 @@ p { margin: 0; }
       <div class="car-track" tabindex="0" role="region" aria-label="Отзывы родителей">
         <figure class="rev review-quote">
           <figcaption class="rev-who"><b class="ava" aria-hidden="true">Н</b><span><strong>Николь</strong>О чтении</span></figcaption>
-          <blockquote>«Читать дочка стала намного лучше. В школе, соответственно, успевать за программой стало намного проще.»</blockquote>
+          <blockquote>Читать дочка стала намного лучше. В школе, соответственно, успевать за программой стало намного проще.</blockquote>
+          <div class="rev-foot"><a class="orig" href="images/svetlana-soboleva/review-nikol.jpg" data-lb="reviews" data-caption="Полный отзыв · Николь">Посмотреть полный отзыв</a></div>
         </figure>
         <figure class="rev review-quote">
           <figcaption class="rev-who"><b class="ava" aria-hidden="true">M</b><span><strong>Madina</strong>О методике</span></figcaption>
-          <blockquote>«Очень рады, что нашли Светлану, педагога с интересной и работающей методикой!»</blockquote>
+          <blockquote>Очень рады, что нашли Светлану, педагога с интересной и работающей методикой!</blockquote>
+          <div class="rev-foot"><a class="orig" href="images/svetlana-soboleva/review-madina.jpg" data-lb="reviews" data-caption="Полный отзыв · Madina">Посмотреть полный отзыв</a></div>
         </figure>
         <figure class="rev review-quote">
           <figcaption class="rev-who"><b class="ava" aria-hidden="true">Е</b><span><strong>Екатерина</strong>О диагностике</span></figcaption>
-          <blockquote>«Уже на диагностике Светлана точно увидела сильные стороны ребёнка, его точки роста и слепые зоны.»</blockquote>
+          <blockquote>Уже на диагностике Светлана точно увидела сильные стороны ребёнка, его точки роста и слепые зоны.</blockquote>
+          <div class="rev-foot"><a class="orig" href="images/svetlana-soboleva/review-ekaterina.jpg" data-lb="reviews" data-caption="Полный отзыв · Екатерина">Посмотреть полный отзыв</a></div>
         </figure>
         <figure class="rev review-quote">
           <figcaption class="rev-who"><b class="ava" aria-hidden="true">Д</b><span><strong>Дмитрий</strong>Об успехах в школе</span></figcaption>
-          <blockquote>«За два месяца улучшилась успеваемость в школе. Рекомендую!»</blockquote>
+          <blockquote>За два месяца улучшилась успеваемость в школе. Рекомендую!</blockquote>
+          <div class="rev-foot"><a class="orig" href="images/svetlana-soboleva/review-dmitry.jpg" data-lb="reviews" data-caption="Полный отзыв · Дмитрий">Посмотреть полный отзыв</a></div>
         </figure>
         <figure class="rev review-quote">
           <figcaption class="rev-who"><b class="ava" aria-hidden="true">М</b><span><strong>Маргарита</strong>О пробном уроке</span></figcaption>
-          <blockquote>«Мне понравился подход, понравились карточки, возможность по ним говорить…»</blockquote>
+          <blockquote>Мне понравился подход, понравились карточки, возможность по ним говорить…</blockquote>
+          <div class="rev-foot"><a class="orig" href="images/svetlana-soboleva/review-margarita.jpg" data-lb="reviews" data-caption="Полный отзыв · Маргарита">Посмотреть полный отзыв</a></div>
         </figure>
         <figure class="rev review-quote">
           <figcaption class="rev-who"><b class="ava" aria-hidden="true">В</b><span><strong>Варвара</strong>О занятиях дома</span></figcaption>
-          <blockquote>«Всего полчаса в день занимаемся на интерактивной платформе и уже через месяц видим результат. Ребенок читает слова и предложения.»</blockquote>
+          <blockquote>Всего полчаса в день занимаемся на интерактивной платформе и уже через месяц видим результат. Ребенок читает слова и предложения.</blockquote>
+          <div class="rev-foot"><a class="orig" href="images/svetlana-soboleva/review-varvara.jpg" data-lb="reviews" data-caption="Полный отзыв · Варвара">Посмотреть полный отзыв</a></div>
         </figure>
       </div>
     </div>
