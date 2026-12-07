@@ -618,7 +618,18 @@ export async function cabinetApi(request, env) {
       const activated = await stub.activate(metadata);
       return asResult(activated);
     }
-    if (action === "refresh") return asResult(await stub.refresh());
+    if (action === "refresh") {
+      if (body.section !== "linked-feed") return asResult(await stub.refresh());
+      if (!owner) return fail("owner_required", 403);
+      if (
+        env.CABINET_MANAGED_ONLY === "enabled" &&
+        !(await activeTrackerProjects(env)).some(
+          (project) => project.accountId === id && project.manager,
+        )
+      )
+        return fail("cabinet_not_found", 404);
+      return asResult(await stub.refreshLinkedMaterials());
+    }
     if (action === "retry") return asResult(await stub.retry());
     if (action === "access-links") {
       const name = typeof body.name === "string" ? body.name.trim() : "";

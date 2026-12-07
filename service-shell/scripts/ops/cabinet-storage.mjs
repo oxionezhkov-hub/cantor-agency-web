@@ -619,33 +619,8 @@ export class CabinetStorage extends DurableObject {
         job.phase = "ads";
       } else if (readSections.includes(phase)) {
         const value = await this.readSummarySection(phase, token, userId, job.id);
-        if (phase === "media" && value) {
-          const { descriptions, ...media } = value;
-          this.ctx.storage.transactionSync(() => {
-            this.storeSummaryItem("media", media);
-            for (const row of descriptions) {
-              this.sql.exec(
-                "INSERT OR REPLACE INTO items VALUES ('ad-text','',?,?)",
-                row.id,
-                encode(row),
-              );
-            }
-          });
-        } else if (phase === "autoload") {
-          const { descriptions, ...feed } = value ?? {};
-          this.ctx.storage.transactionSync(() => {
-            this.storeSummaryItem(phase, value ? feed : null);
-            if (!value || feed.enabled === false || descriptions) {
-              this.sql.exec("DELETE FROM items WHERE kind='ad-feed-text' AND parent=''");
-              for (const row of descriptions ?? [])
-                this.sql.exec(
-                  "INSERT INTO items VALUES ('ad-feed-text','',?,?)",
-                  row.id,
-                  encode(row),
-                );
-            }
-          });
-        } else if (value) this.storeSummaryItem(phase, value);
+        if (phase === "media" || phase === "autoload") this.storeLinkedMaterials(phase, value);
+        else if (value) this.storeSummaryItem(phase, value);
         if (phase === "stats") {
           const processed = value.accountDaily.length;
           job.coverage = {
@@ -763,6 +738,33 @@ export class CabinetStorage extends DurableObject {
   }
   storeSummaryItem(section, value) {
     this.sql.exec("INSERT OR REPLACE INTO items VALUES ('summary','',?,?)", section, encode(value));
+  }
+  storeLinkedMaterials(section, value) {
+    if (section === "media" && !value) return;
+    const { descriptions, ...summary } = value ?? {};
+    this.ctx.storage.transactionSync(() => {
+      this.storeSummaryItem(section, value ? summary : null);
+      const kind = section === "media" ? "ad-text" : "ad-feed-text";
+      if (section === "autoload" && (!value || summary.enabled === false || descriptions)) {
+        this.sql.exec("DELETE FROM items WHERE kind=? AND parent=''", kind);
+      }
+      for (const row of descriptions ?? [])
+        this.sql.exec("INSERT OR REPLACE INTO items VALUES (?,'',?,?)", kind, row.id, encode(row));
+    });
+  }
+  async refreshLinkedMaterials() {
+    const job = this.job();
+    if (!job) return own("cabinet_not_found", 404);
+    const media = await this.readSummarySection("media", null, null, job.id);
+    const feed = await this.readSummarySection("autoload", null, null, job.id);
+    this.storeLinkedMaterials("media", media);
+    this.storeLinkedMaterials("autoload", feed);
+    return {
+      ok: true,
+      galleryAds: Object.keys(media?.feedPhotoCoverage || {}).length,
+      descriptions: feed?.descriptions?.length ?? 0,
+      tutorFacts: Boolean(feed?.advertisedTutorFacts),
+    };
   }
   async readSummarySection(phase, token, userId, accountId) {
     if (phase === "stats") return readStatistics(this.env, token, userId);
