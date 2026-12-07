@@ -57,6 +57,9 @@ const CREATE = `
     token TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES access_links(id), expiry INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS access_session_link ON access_sessions(link_id);
+  CREATE TABLE IF NOT EXISTS cabinet_portrait (
+    slot INTEGER PRIMARY KEY CHECK(slot=1), key TEXT NOT NULL, updated TEXT NOT NULL, image BLOB NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS owner_checklist (
     id TEXT PRIMARY KEY, position INTEGER NOT NULL, item TEXT NOT NULL
   );
@@ -285,7 +288,29 @@ export class CabinetStorage extends DurableObject {
       revokedAt,
       legacy: true,
     }));
-    return { cabinet: info, accessLinks, legacy, imported };
+    return { cabinet: info, accessLinks, legacy, imported, portrait: this.portraitInfo() ?? null };
+  }
+  portraitInfo() {
+    return this.one("SELECT key,updated AS uploadedAt FROM cabinet_portrait WHERE slot=1");
+  }
+  approvedPortrait(token, key) {
+    if (!this.identify(token)) return null;
+    return (
+      this.one("SELECT image FROM cabinet_portrait WHERE slot=1 AND key=?", key)?.image ?? null
+    );
+  }
+  ownerPortrait() {
+    return this.one("SELECT image FROM cabinet_portrait WHERE slot=1")?.image ?? null;
+  }
+  setPortrait(bytes) {
+    if (!this.job()) return own("cabinet_not_found", 404);
+    this.sql.exec(
+      "INSERT OR REPLACE INTO cabinet_portrait VALUES(1,?,?,?)",
+      random(),
+      nowIso(),
+      bytes,
+    );
+    return { portrait: this.portraitInfo() };
   }
   async activate(metadata) {
     const previous = this.job();
@@ -1015,6 +1040,7 @@ export class CabinetStorage extends DurableObject {
     const job = this.job();
     const ads = this.records("ads");
     const tutorProfile = projectTutorProfile(legacyProfile, this.summaryItem("tutor-profile"));
+    const portrait = this.portraitInfo();
     const publishedAds = projectPublishedTutorAds(ads, job.observed?.ads);
     const historicalText = new Map(this.records("ad-text").map(({ id, text }) => [id, text]));
     const linkedText = new Map(this.records("ad-feed-text").map((row) => [row.id, row]));
@@ -1036,9 +1062,11 @@ export class CabinetStorage extends DurableObject {
       adMetrics: summary["ad-metrics"] || undefined,
       workspaceId: job.id,
       tutor: this.connection(job.id).name,
-      tutorAvatarUrl: messengerMedia.avatar
-        ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
-        : summary.media?.avatarUrl,
+      tutorAvatarUrl: portrait
+        ? `/api/cabinet/media?key=${portrait.key}`
+        : messengerMedia.avatar
+          ? `/api/cabinet/media?key=${messengerMedia.avatar.key}`
+          : summary.media?.avatarUrl,
       tutorProfile,
       profileFacts: {
         confirmed: summary.profile || null,
@@ -1067,11 +1095,13 @@ export class CabinetStorage extends DurableObject {
           : summary.media
             ? "historical"
             : "unavailable",
-        avatarSource: messengerMedia.avatar
-          ? "official-messenger"
-          : summary.media?.avatarUrl
-            ? "historical"
-            : "unavailable",
+        avatarSource: portrait
+          ? "owner-confirmed"
+          : messengerMedia.avatar
+            ? "official-messenger"
+            : summary.media?.avatarUrl
+              ? "historical"
+              : "unavailable",
         thumbnailAds: Object.keys(messengerMedia.thumbs).length,
         galleryComplete: false,
         observedAt:
