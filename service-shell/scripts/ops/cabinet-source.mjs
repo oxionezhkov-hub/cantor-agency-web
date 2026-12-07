@@ -228,7 +228,7 @@ export async function readAdvance(env, token) {
   if (!Number.isSafeInteger(data.balance)) throw new SourceError("unexpected_source_response");
   return { rub: data.balance / 100 };
 }
-export async function readPage(env, token, userId, phase, page, chatId) {
+export async function readPage(env, token, userId, phase, page, chatId, ownerProfileUrl = null) {
   const offset = page * PAGE_SIZE;
   const options = auth(token);
   if (phase === "ads") {
@@ -257,7 +257,7 @@ export async function readPage(env, token, userId, phase, page, chatId) {
           .filter((entry) => entry && typeof entry === "object")
           .map(async (entry) => ({
             ...chat(entry, userId),
-            ownedMedia: await observedMessengerMedia(entry, userId),
+            ownedMedia: await observedMessengerMedia(entry, userId, Date.now(), ownerProfileUrl),
           })),
       )
     ).filter((entry) => entry.id && entry.lastAt);

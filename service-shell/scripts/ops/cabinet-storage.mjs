@@ -605,7 +605,15 @@ export class CabinetStorage extends DurableObject {
         }
         this.advanceSummary(job);
       } else {
-        const batch = await readPage(this.env, token, userId, job.phase, job.page, job.chatId);
+        const batch = await readPage(
+          this.env,
+          token,
+          userId,
+          job.phase,
+          job.page,
+          job.chatId,
+          this.summaryItem("profile")?.profileUrl,
+        );
         this.ctx.storage.transactionSync(() => {
           const parent = job.phase === "messages" ? job.chatId : "";
           const fingerprint = batch.items.map(({ id }) => id).join(",");
