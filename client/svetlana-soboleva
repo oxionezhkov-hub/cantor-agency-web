@@ -265,6 +265,7 @@ p { margin: 0; }
 .car-bar > div { height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .car-thumb { display: block; height: 100%; border-radius: 3px; background: var(--ink); transition: transform .12s linear; }
 .rev { scroll-snap-align: start; flex: 0 0 min(400px, 84vw); display: flex; flex-direction: column; gap: 18px; padding: 28px; border-radius: var(--r-l); background: var(--tile); box-shadow: 0 0 0 1px var(--line); transition: transform .35s var(--ease), box-shadow .35s; }
+.review-quote { margin: 0; }
 .rev-who { display: flex; align-items: center; gap: 14px; }
 .ava { flex-shrink: 0; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--green-soft); color: var(--green-ink); font-family: var(--f-display); font-weight: 700; font-size: 18px; }
 .rev-who strong { display: block; font-family: var(--f-display); font-weight: 600; font-size: 17px; line-height: 1.2; }
@@ -640,13 +641,40 @@ p { margin: 0; }
 <section class="sec" id="reviews">
   <div data-carousel>
     <div class="wrap sec-head">
-      <div><h2 class="sec-title">Отзывы</h2><p class="sec-lead">Что пишут ученики и родители.</p></div>
+      <div><h2 class="sec-title">Отзывы</h2><p class="sec-lead">Что родители рассказывают о занятиях.</p></div>
       <div class="car-ctrl">
         <button class="car-btn" type="button" data-prev aria-label="Предыдущие отзывы"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
         <button class="car-btn" type="button" data-next aria-label="Следующие отзывы"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
       </div>
     </div>
-    <div class="car-viewport"><div class="car-track" tabindex="0" aria-label="Отзывы"><article class="rev x-rev"><a class="x-revimg" href="images/svetlana-soboleva/reviews-1.jpg" data-lb="reviews" data-caption="Отзыв"><img width="564" height="1000" src="images/svetlana-soboleva/reviews-1.jpg" alt="Отзыв" loading="lazy"></a><div class="rev-foot"><span>Отзыв</span></div></article><article class="rev x-rev"><a class="x-revimg" href="images/svetlana-soboleva/reviews-2.jpg" data-lb="reviews" data-caption="Отзыв"><img width="1000" height="839" src="images/svetlana-soboleva/reviews-2.jpg" alt="Отзыв" loading="lazy"></a><div class="rev-foot"><span>Отзыв</span></div></article><article class="rev x-rev"><a class="x-revimg" href="images/svetlana-soboleva/reviews-3.jpg" data-lb="reviews" data-caption="Отзыв"><img width="1000" height="562" src="images/svetlana-soboleva/reviews-3.jpg" alt="Отзыв" loading="lazy"></a><div class="rev-foot"><span>Отзыв</span></div></article><article class="rev x-rev"><a class="x-revimg" href="images/svetlana-soboleva/reviews-4.jpg" data-lb="reviews" data-caption="Отзыв"><img width="839" height="1000" src="images/svetlana-soboleva/reviews-4.jpg" alt="Отзыв" loading="lazy"></a><div class="rev-foot"><span>Отзыв</span></div></article></div></div>
+    <div class="car-viewport">
+      <div class="car-track" tabindex="0" role="region" aria-label="Отзывы родителей">
+        <figure class="rev review-quote">
+          <figcaption class="rev-who"><b class="ava" aria-hidden="true">Н</b><span><strong>Николь</strong>О чтении</span></figcaption>
+          <blockquote>«Читать дочка стала намного лучше. В школе, соответственно, успевать за программой стало намного проще.»</blockquote>
+        </figure>
+        <figure class="rev review-quote">
+          <figcaption class="rev-who"><b class="ava" aria-hidden="true">M</b><span><strong>Madina</strong>О методике</span></figcaption>
+          <blockquote>«Очень рады, что нашли Светлану, педагога с интересной и работающей методикой!»</blockquote>
+        </figure>
+        <figure class="rev review-quote">
+          <figcaption class="rev-who"><b class="ava" aria-hidden="true">Е</b><span><strong>Екатерина</strong>О диагностике</span></figcaption>
+          <blockquote>«Уже на диагностике Светлана точно увидела сильные стороны ребёнка, его точки роста и слепые зоны.»</blockquote>
+        </figure>
+        <figure class="rev review-quote">
+          <figcaption class="rev-who"><b class="ava" aria-hidden="true">Д</b><span><strong>Дмитрий</strong>Об успехах в школе</span></figcaption>
+          <blockquote>«За два месяца улучшилась успеваемость в школе. Рекомендую!»</blockquote>
+        </figure>
+        <figure class="rev review-quote">
+          <figcaption class="rev-who"><b class="ava" aria-hidden="true">М</b><span><strong>Маргарита</strong>О пробном уроке</span></figcaption>
+          <blockquote>«Мне понравился подход, понравились карточки, возможность по ним говорить…»</blockquote>
+        </figure>
+        <figure class="rev review-quote">
+          <figcaption class="rev-who"><b class="ava" aria-hidden="true">В</b><span><strong>Варвара</strong>О занятиях дома</span></figcaption>
+          <blockquote>«Всего полчаса в день занимаемся на интерактивной платформе и уже через месяц видим результат. Ребенок читает слова и предложения.»</blockquote>
+        </figure>
+      </div>
+    </div>
     <div class="car-bar"><div><span class="car-thumb"></span></div></div>
 
   </div>
