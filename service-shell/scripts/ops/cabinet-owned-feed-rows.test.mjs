@@ -64,3 +64,11 @@ test("bytes, nesting and per-row image caps are bounded and disclosed", () => {
   assert.equal(p.rows[0].reportedImageCount, 13);
   assert.equal(p.coverage.complete, false);
 });
+
+test("repeated unused category metadata does not discard an otherwise valid row", () => {
+  const { rows, coverage } = parseOwnedFeedRows(
+    "<Ads><Ad><Id>own-1</Id><ServiceType>A</ServiceType><ServiceType>B</ServiceType><AvitoId>12</AvitoId></Ad></Ads>",
+  );
+  assert.equal(coverage.complete, true);
+  assert.equal(rows[0].avitoId, "12");
+});

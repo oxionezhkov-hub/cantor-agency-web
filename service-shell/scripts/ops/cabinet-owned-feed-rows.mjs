@@ -9,12 +9,6 @@ const fields = new Set([
   "SubjectOrSpecialty",
   "Format",
   "TeacherEducation",
-  "Teacher",
-  "WorkExperience",
-  "Place",
-  "ServiceType",
-  "ServiceSubtype",
-  "Price",
 ]);
 const decode = (value) =>
   value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt);/gi, (full, key) => {
