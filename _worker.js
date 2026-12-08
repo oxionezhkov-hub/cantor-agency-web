@@ -3281,12 +3281,15 @@ async function handleDashboardApi(request, env, url, ctx) {
     // out from a client's stale snapshot of the others.
     const existing = (await kv.get(`dailyMetrics:${projectId}:${date}`, 'json')) || {};
     const now = new Date().toISOString();
+    const confirmedContacts = 'contacts' in body && body.contacts != null && body.contacts !== '' &&
+      Number.isFinite(Number(body.contacts)) && Number(body.contacts) >= 0;
     const record = {
       projectId,
       date,
       budget: 'budget' in body ? nonNegInt(body.budget) : existing.budget || 0,
       views: 'views' in body ? nonNegInt(body.views) : existing.views || 0,
       contacts: 'contacts' in body ? nonNegInt(body.contacts) : existing.contacts || 0,
+      contactsConfirmed: 'contacts' in body ? confirmedContacts : existing.contactsConfirmed === true,
       diagnostics: 'diagnostics' in body ? nonNegInt(body.diagnostics) : existing.diagnostics || 0,
       sales: 'sales' in body ? nonNegInt(body.sales) : existing.sales || 0,
       updatedAt: now,
@@ -3554,7 +3557,7 @@ async function handleDashboardApi(request, env, url, ctx) {
     }
   }
 
-  // ── Daily report: «Текущие наблюдения» written by Workers AI (see "Workers AI jobs") ──
+  // ── Daily report: observations calculated from the same data as the DOCX ──
   if (pathname === '/api/dashboard/report-job' && request.method === 'POST') {
     const body = await readJson(request);
     const dateTo = (body && body.dateTo) || mskYesterday();
@@ -3580,8 +3583,7 @@ async function handleDashboardApi(request, env, url, ctx) {
     await putReportJob(kv, job);
     await kv.put('reportLastTo', dateTo);
     if (!env.AI) {
-      job.status = 'not_configured';
-      job.error = 'ИИ не подключён (нет привязки Workers AI в настройках воркера) — можно скачать отчёт с автоматическими наблюдениями.';
+      job.status = 'done';
       await putReportJob(kv, job);
       await reportPostToChat(env, job);
     } else {
@@ -3615,8 +3617,7 @@ async function handleDashboardApi(request, env, url, ctx) {
   if (pathname === '/api/dashboard/report-job/file' && request.method === 'GET') {
     const job = await kv.get(`reportJob:${url.searchParams.get('id')}`, 'json');
     if (!job) return json({ error: 'not_found' }, 404);
-    // Without the AI's observations (not configured / still running / failed) the
-    // file falls back to the rule-based draft sentence computed for every client.
+    // Older reports may contain stored observations. New reports render their calculated text.
     const bytes = buildDailyReportDocx(job.report, job.observations || {});
     return new Response(bytes, {
       headers: {
@@ -3829,10 +3830,15 @@ async function fetchAvitoDaySummary(env, account, date) {
   if (out.views == null || out.contacts == null) {
     try {
       const items = await fetchAllAvitoItems(token);
-      const daily = await fetchAvitoDailyStats(token, userId, items.map((it) => it.id).filter(Boolean), date, date, errors);
+      const itemIds = items.map((it) => it.id).filter(Boolean);
+      const fallbackErrors = [];
+      const daily = await fetchAvitoDailyStats(token, userId, itemIds, date, date, fallbackErrors);
+      errors.push(...fallbackErrors);
       const s = sumAvitoStatDaysInRange(Object.values(daily).flat(), date, date);
-      if (out.views == null) { out.views = s.views; sources.views = 'stats_v1'; }
-      if (out.contacts == null) { out.contacts = s.contacts; sources.contacts = 'stats_v1'; }
+      if (itemIds.length && !fallbackErrors.length) {
+        if (out.views == null) { out.views = s.views; sources.views = 'stats_v1'; }
+        if (out.contacts == null) { out.contacts = s.contacts; sources.contacts = 'stats_v1'; }
+      }
     } catch (e) {
       errors.push(`Статистика v1: ${String(e.message).slice(0, 160)}`);
     }
@@ -3862,7 +3868,7 @@ async function fetchAvitoDaySummary(env, account, date) {
     errors.push(`Кошелёк: ${String(e.message).slice(0, 160)}`);
   }
 
-  return { ...out, sources, errors, accountName: account.name };
+  return { ...out, sources, errors, contactsConfirmed: out.contacts != null, accountName: account.name };
 }
 
 // The cabinet's money right now: the CPA advance («аванс», kopecks in Avito's answer) and the wallet
@@ -4132,36 +4138,82 @@ function fmtRuPct(n) {
   return (Math.round(n * 10) / 10).toString().replace('.', ',');
 }
 
-// Rule-based "Текущие наблюдения" — Workers AI rewrites it in natural wording, and this
-// is also what the file falls back to if the AI isn't configured or hasn't answered.
-function draftObservation(month, last3, basis) {
+// Render the numbers and the comparisons from the same data used by the report tables.
+function draftObservation(month, last3, basis, period) {
   const parts = [];
+  if (period.contactsComplete) parts.push(`Контактов за период отчёта: ${fmtRuInt(period.contacts)}`);
+  else parts.push('Нет подтверждённых данных о контактах за весь период отчёта');
   if (month.contacts > 0 && month.views > 0) {
     const conv = (month.contacts / month.views) * 100;
     let convLabel = 'в целевом диапазоне (10–12%)';
     if (conv > 12) convLabel = 'выше цели 10–12%, это хорошо';
     else if (conv < 8) convLabel = 'ниже целевой (10–12%)';
     else if (conv < 10) convLabel = 'чуть ниже целевой (10–12%)';
-    parts.push(`${basis ? `${basis[0].toUpperCase()}${basis.slice(1)}: к` : 'К'}онверсия ${fmtRuPct(conv)}% — ${convLabel}`);
+    parts.push(`${basis || 'с начала месяца'}${month.contactsComplete ? '' : ' (по имеющимся данным)'}: конверсия ${fmtRuPct(conv)}% — ${convLabel}`);
     const cpl = month.budget / month.contacts;
     let cplLabel = 'в пределах целевого диапазона (1000–1500 руб)';
     if (cpl > 1500) cplLabel = 'выше целевого диапазона (1000–1500 руб)';
     else if (cpl < 1000) cplLabel = 'дешевле цели 1000–1500 руб, это хорошо';
     parts.push(`CPL ${fmtRuInt(cpl)} руб — ${cplLabel}`);
+  } else if (month.contacts === 0 && month.contactsComplete) {
+    parts.push(`Контактов ${basis || 'с начала месяца'} пока нет, конверсия и CPL не считаются`);
   } else {
-    parts.push(`Контактов ${basis ? 'за этот период' : 'за месяц'} пока нет, конверсия и CPL не считаются`);
+    parts.push(`Недостаточно данных для оценки конверсии и CPL ${basis || 'с начала месяца'}`);
   }
   const v = last3.map((d) => d.views);
   let trend = 'колеблются';
-  if (v.every((x) => x === v[0])) trend = 'стабильны';
+  if (v.some((x) => x == null)) trend = 'данные неполные';
+  else if (v.every((x) => x === v[0])) trend = 'стабильны';
   else if (v[0] < v[1] && v[1] < v[2]) trend = 'растут';
   else if (v[0] > v[1] && v[1] > v[2]) trend = 'снижаются';
-  parts.push(`просмотры за последние 3 дня: ${v.join(', ')} — ${trend}`);
+  parts.push(`просмотры за последние 3 дня: ${v.map((x) => x ?? 'нет данных').join(', ')} — ${trend}`);
   return `${parts.join('; ')}.`;
 }
 
+function reportContactsComplete(rows, from, to) {
+  const days = new Set(rows.filter((r) => r.date >= from && r.date <= to && r.contactsConfirmed).map((r) => r.date));
+  return days.size === Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+}
+
+function reportPullContactsConfirmed(row) {
+  return Number.isFinite(row.contacts) && (row.contacts > 0 ||
+    (row.contacts === 0 && (row.contactsConfirmed === true || row.sources?.contacts === 'stats_v2')));
+}
+
+// KV may still return the pre-import Analytics rows from another Cloudflare location.
+// The already completed pull supplies those fields without dropping newer manual edits.
+async function reportDailyRows(kv, dateTo) {
+  const today = avitoAddDays(mskYesterday(), 1);
+  const pullDates = Array.from({ length: 8 }, (_, i) => avitoAddDays(today, -i)).filter((date) => date <= dateTo);
+  const [daily, pulls] = await Promise.all([
+    listByPrefix(kv, 'dailyMetrics:'),
+    Promise.all(pullDates.map((date) => kv.get(`avitoPull:${date}`, 'json'))),
+  ]);
+  const byDay = new Map(daily.map((r) => [`${r.projectId}:${r.date}`, { ...r, contactsConfirmed: r.contactsConfirmed === true || r.contacts > 0 }]));
+  for (const pull of pulls) {
+    if (pull?.status !== 'done') continue;
+    for (const [projectId, source] of Object.entries(pull.results || {})) {
+      if (!source?.linked) continue;
+      const key = `${projectId}:${pull.date}`;
+      const saved = byDay.get(key);
+      const row = saved || { projectId, date: pull.date };
+      const savedIsNewer = saved && Date.parse(saved.updatedAt) >= Date.parse(pull.finishedAt);
+      const conflict = (saved?.contacts > 0 && source.contacts === 0) || (saved?.contacts === 0 && saved.contactsConfirmed && source.contacts > 0);
+      for (const [field, value] of [['budget', source.spend], ['views', source.views], ['contacts', source.contacts]]) {
+        if (!Number.isFinite(value) || value < 0) continue;
+        if (field === 'contacts' && !reportPullContactsConfirmed(source)) continue;
+        const fromPull = !savedIsNewer || !Number.isFinite(row[field]) || (field === 'contacts' && !row.contactsConfirmed);
+        if (fromPull) row[field] = value;
+        if (field === 'contacts') row.contactsConfirmed = !conflict && (fromPull || row.contactsConfirmed);
+      }
+      byDay.set(key, row);
+    }
+  }
+  return [...byDay.values()];
+}
+
 async function buildDailyReportData(kv, dateFrom, dateTo) {
-  const [projects, daily] = await Promise.all([listByPrefix(kv, 'project:'), listByPrefix(kv, 'dailyMetrics:')]);
+  const [projects, daily] = await Promise.all([listByPrefix(kv, 'project:'), reportDailyRows(kv, dateTo)]);
   const ordered = projects
     .filter((p) => !REPORT_WOUND_DOWN.has(p.id) && !p.inactive)
     .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
@@ -4175,9 +4227,12 @@ async function buildDailyReportData(kv, dateFrom, dateTo) {
     if (!(month.budget > 0)) continue; // methodology: only clients with spend this month
 
     const period = sumDaily(rows, dateFrom, dateTo);
+    const periodRows = rows.filter((r) => r.date >= dateFrom && r.date <= dateTo);
+    const contactsComplete = reportContactsComplete(rows, dateFrom, dateTo);
+    if (!contactsComplete) warnings.push(`${p.name}: данные о контактах за период неполные или расходятся`);
     const last3 = [-2, -1, 0].map((delta) => {
       const d = avitoAddDays(dateTo, delta);
-      return { date: d, views: sumDaily(rows, d, d).views };
+      return { date: d, views: rows.find((r) => r.date === d)?.views ?? null };
     });
     const lastDay = rows.find((r) => r.date === dateTo);
     if (!lastDay || !lastDay.budget) {
@@ -4208,13 +4263,15 @@ async function buildDailyReportData(kv, dateFrom, dateTo) {
       name: p.name,
       monthFrom,
       monthLabel: reportMonthLabel(monthFrom, dateTo),
-      period: { budget: period.budget, views: period.views, contacts: period.contacts },
+      period: { budget: periodRows.some((r) => Number.isFinite(r.budget)) ? period.budget : null,
+        views: periodRows.some((r) => Number.isFinite(r.views)) ? period.views : null, contacts: period.contacts, contactsComplete },
       month: withRates(month),
       prevMonth,
       obsBase: withRates(obsBase),
       obsBasis: early ? 'за последние 14 дней' : null,
       last3,
-      draftObservation: draftObservation(obsBase, last3, early ? 'за последние 14 дней' : null),
+      draftObservation: draftObservation({ ...obsBase, contactsComplete: reportContactsComplete(rows, obsFrom, dateTo) }, last3,
+        early ? 'за последние 14 дней' : null, { contacts: period.contacts, contactsComplete }),
     });
   }
   return { dateFrom, dateTo, periodLabel: reportPeriodLabel(dateFrom, dateTo), clients, warnings };
@@ -4305,14 +4362,17 @@ function buildDailyReportDocx(report, observations) {
   const paras = [];
   report.clients.forEach((c, i) => {
     const m = c.month;
-    const obs = String((observations && observations[c.projectId]) || c.draftObservation).trim();
+    const obs = String((c.period.contactsComplete === undefined && observations?.[c.projectId]) || c.draftObservation).trim();
 
     paras.push(docxParagraph([c.name], { style: 'Heading1', pageBreakBefore: i > 0 }));
     paras.push(docxParagraph([{ text: 'ЕЖЕДНЕВНЫЙ ОТЧЕТ', bold: true, size: 28 }]));
     paras.push(docxParagraph([{ text: report.periodLabel, bold: true }]));
-    paras.push(docxParagraph([`Бюджет: ${n(c.period.budget)} руб`]));
-    paras.push(docxParagraph([`Просмотров: ${n(c.period.views)}`]));
-    paras.push(docxParagraph([`Контактов: ${n(c.period.contacts)}`]));
+    paras.push(docxParagraph([`Бюджет: ${c.period.budget == null ? 'нет данных' : `${n(c.period.budget)} руб`}`]));
+    paras.push(docxParagraph([`Просмотров: ${c.period.views == null ? 'нет данных' : n(c.period.views)}`]));
+    const contacts = c.period.contactsComplete === false
+      ? c.period.contacts > 0 ? `${n(c.period.contacts)} (неполные данные)` : 'нет подтверждённых данных'
+      : n(c.period.contacts);
+    paras.push(docxParagraph([`Контактов: ${contacts}`]));
     paras.push(docxParagraph([{ text: 'Текущие наблюдения:', bold: true }, { text: obs, br: true }]));
     const block = (title, s) => {
       let line = `Контактов: ${n(s.contacts)}`;
@@ -4366,7 +4426,7 @@ function publicReportJob(job) {
     periodLabel: report.periodLabel,
     clientsCount: report.clients.length,
     warnings: report.warnings,
-    hasObservations: Boolean(observations),
+    hasObservations: Boolean(observations || report.clients.some((c) => c.draftObservation)),
     fileName: reportFileName(job),
   };
 }
@@ -4383,7 +4443,7 @@ async function reportPostToChat(env, job) {
     const tags = team.users.filter((u) => u.active && u.role === 'manager').map(reportTag);
     const caption = [
       `📄 <b>Отчёт по клиентам Авито</b> — ${escapeHtml(job.report.periodLabel)}`,
-      `Клиентов: ${job.report.clients.length}${job.observations ? '' : ' · наблюдения автоматические (ИИ не ответил)'}`,
+      `Клиентов: ${job.report.clients.length}`,
       tags.length ? `${tags.join(', ')}, проверьте и отправьте клиентам.` : '',
     ].filter(Boolean).join('\n');
     const res = await botSendDocument(env, work.id, reportFileName(job), buildDailyReportDocx(job.report, job.observations), caption, {
@@ -4416,31 +4476,39 @@ async function reportNoContactsAlert(env, job, work, team) {
   const kv = env.AGENCY_DASHBOARD_KV;
   const dow = botMsk(Date.now()).dow;
   if (dow === 0 || dow === 6 || job.noContactsAt) return;
-  const zero = (job.report.clients || []).filter((c) => !(c.period && c.period.contacts > 0) && c.projectId);
+  const zero = (job.report.clients || []).filter((c) => c.projectId && c.period?.contactsComplete === true && c.period.contacts === 0);
+  if (!zero.length) return;
   const already = await reportNoContactsSent(kv, job);
   const pending = zero.filter((c) => !already.has(c.projectId));
-  job.noContactsAt = new Date().toISOString();
-  for (const c of pending) already.add(c.projectId);
-  await kv.put(`bot:nocontacts:${job.dateFrom}:${job.dateTo}`, JSON.stringify([...already]), { expirationTtl: 60 * 60 * 24 * 21 });
   if (!pending.length) return;
+  const days = await reportDailyRows(kv, job.dateTo);
+  const verified = pending.filter((c) => {
+    const rows = days.filter((r) => r.projectId === c.projectId);
+    return reportContactsComplete(rows, job.dateFrom, job.dateTo) && sumDaily(rows, job.dateFrom, job.dateTo).contacts === 0;
+  });
+  if (!verified.length) return;
+  job.noContactsAt = new Date().toISOString();
+  for (const c of verified) already.add(c.projectId);
+  await kv.put(`bot:nocontacts:${job.dateFrom}:${job.dateTo}`, JSON.stringify([...already]), { expirationTtl: 60 * 60 * 24 * 21 });
   const owners = await atLoadOwners(kv);
   const byId = new Map(team.users.map((u) => [u.id, u]));
-  const topics = {};
+  const topics = new Map();
   for (const k of (await kv.list({ prefix: `bot:topic:${work.id}:` })).keys) {
     const rec = await kv.get(k.name, 'json');
     const thread = Number(k.name.split(':').pop());
-    if (rec && rec.projectId && thread && !topics[rec.projectId]) topics[rec.projectId] = thread;
+    if (rec?.projectId && thread) topics.set(rec.projectId, topics.has(rec.projectId) ? null : thread);
   }
   const label = escapeHtml(job.report.periodLabel);
-  const nums = (p) => (p.budget > 0 ? `расход ${Math.round(p.budget).toLocaleString('ru-RU')} ₽, ${Number(p.views || 0).toLocaleString('ru-RU')} просмотров` : 'бюджет не тратится');
+  const nums = (p) => [p.budget == null ? 'нет данных о расходе' : `расход ${Math.round(p.budget).toLocaleString('ru-RU')} ₽`,
+    p.views == null ? 'нет данных о просмотрах' : `${Number(p.views).toLocaleString('ru-RU')} просмотров`].join(', ');
   const loose = [];
-  for (const c of pending) {
+  for (const c of verified) {
     const p = c.period || {};
     const u = owners[c.projectId] && byId.get(owners[c.projectId].userId);
     const tag = u && u.active ? reportTag(u) : '';
-    const thread = topics[c.projectId];
+    const thread = topics.get(c.projectId);
     if (!thread) { loose.push(`• <b>${escapeHtml(c.name)}</b> — ${nums(p)}${tag ? ` · ${tag}` : ''}`); continue; }
-    await botSend(env, work.id, `⚠️ <b>Нет контактов</b> — ${label}: ${nums(p)}.\n${tag ? `${tag}, р` : 'Р'}азберите причину сегодня и напишите план здесь.`, { message_thread_id: thread });
+    await botSend(env, work.id, `⚠️ <b>Нет контактов</b> — ${escapeHtml(c.name)}, ${label}: ${nums(p)}.\n${tag ? `${tag}, р` : 'Р'}азберите причину сегодня и напишите план здесь.`, { message_thread_id: thread });
   }
   if (loose.length) await botSend(env, work.id, [`⚠️ <b>Без контактов</b> — ${label}`, ...loose].join('\n'));
 }
@@ -8810,7 +8878,7 @@ async function atAvitoDay(env, pull) {
     if (r.views == null && r.contacts == null && r.spend == null && !nextRetry && !pending.has(p.id)) return { projectId: p.id, off: r.errors && r.errors.length ? 'ошибка Авито' : 'нет данных' };
     const spendError = r.spend == null ? ((r.errors || []).find((e) => e.startsWith('Статистика v2')) || 'Авито не вернул расход') : null;
     const retryAt = pending.has(p.id) ? null : nextRetry;
-    return { projectId: p.id, views: r.views, contacts: r.contacts, spend: r.spend, spendError, retryAt, advance: r.advance != null ? r.advance : r.wallet != null ? r.wallet : null, error: r.errors && r.errors.length ? r.errors[0] : null };
+    return { projectId: p.id, views: r.views, contacts: reportPullContactsConfirmed(r) ? r.contacts : null, spend: r.spend, spendError, retryAt, advance: r.advance != null ? r.advance : r.wallet != null ? r.wallet : null, error: r.errors && r.errors.length ? r.errors[0] : null };
   });
   const retries = rows.map((r) => r.retryAt).filter((at) => at != null);
   return { date: pull ? pull.date : null, status: pull ? pull.status : 'none', finishedAt: pull ? pull.finishedAt : null, retryAt: retries.length ? Math.min(...retries) : null, rows };
@@ -8861,7 +8929,7 @@ async function atAnalyticsApi(env, ctx, url, action, body) {
       if (!r || !r.linked) continue;
       const payload = { projectId, date };
       if (r.views != null) payload.views = r.views;
-      if (r.contacts != null) payload.contacts = r.contacts;
+      if (reportPullContactsConfirmed(r)) payload.contacts = r.contacts;
       if (r.spend != null) payload.budget = r.spend; // a missing spend never overwrites a hand-entered budget
       if (Object.keys(payload).length === 2) continue;
       const { res } = await dash('POST', '/api/dashboard/daily-metric', payload);
@@ -9665,7 +9733,6 @@ const WAI_TEXT_TTL = 14 * 24 * 3600;
 const WAI_CHUNK_CHARS = 22000;
 const WAI_KB_MATERIAL_CHARS = 18000;
 const WAI_KB_DOC_CHARS = 14000;
-const WAI_REPORT_BATCH = 10;
 const WAI_GH_REPO = 'oxionezhkov-hub/cantor-agency-web';
 const WAI_GH_BRANCH = 'main';
 const WAI_LIMIT_TEXT = 'Дневной бесплатный лимит Workers AI исчерпан — он обновляется в 03:00 МСК. Отправьте запрос снова после этого.';
@@ -9862,41 +9929,8 @@ function waiChunks(text, max) {
   return out;
 }
 
-// ── the daily report: «Текущие наблюдения» for every client ──
-const WAI_REPORT_SYSTEM = [
-  'Ты аналитик агентства Cantor Agency (продвижение репетиторов и онлайн-школ на Авито). Пишешь блок «Текущие наблюдения» ежедневного отчёта, который менеджер перешлёт клиенту.',
-  'Для каждого клиента — одно-два предложения по-русски: конверсия из просмотра в контакт (month.conversionPct, цель 10–12%), стоимость контакта (month.cpl, цель 1000–1500 ₽) и динамика просмотров за последние 3 дня (last3). За какой период посчитаны month — в basis; если это не «с начала месяца», назови период.',
-  'Конверсия выше цели и CPL дешевле цели — это хорошо для клиента: так и подавай, а не как отклонение.',
-  'draft — механический черновик с верными цифрами: перепиши его живым деловым языком, но цифры и выводы (выше/ниже цели, растут/снижаются) не меняй и ничего не добавляй от себя.',
-  'Тон спокойный и конкретный, без воды, обещаний, эмодзи и markdown. Если контактов за месяц нет — так и скажи, без конверсии и CPL.',
-  'Ответ — только JSON-объект {"<id клиента>": "<наблюдение>", …} для всех клиентов из запроса.',
-].join('\n');
-
-async function waiReportStep(env, job) {
-  const w = job.wai;
-  const clients = job.report.clients;
-  w.obs = w.obs || {};
-  const todo = clients.filter((c) => !w.obs[c.projectId]).slice(0, WAI_REPORT_BATCH);
-  if (todo.length) {
-    const rows = todo.map((c) => ({
-      id: c.projectId,
-      name: c.name,
-      month: { budget: c.obsBase.budget, views: c.obsBase.views, contacts: c.obsBase.contacts, conversionPct: c.obsBase.conversionPct, cpl: c.obsBase.cpl },
-      basis: c.obsBasis || 'с начала месяца',
-      last3: c.last3.map((d) => d.views),
-      draft: c.draftObservation,
-    }));
-    const out = await waiAi(env, WAI_REPORT_SYSTEM, `Период отчёта: ${job.report.periodLabel}.\nКлиенты:\n${JSON.stringify(rows)}`, 2500);
-    const parsed = waiParseJson(out);
-    if (!parsed) throw new Error('ответ не похож на JSON');
-    // A client the model skipped keeps the draft — the job always moves on.
-    for (const c of todo) {
-      const t = parsed[c.projectId];
-      w.obs[c.projectId] = typeof t === 'string' && t.trim() ? t.replace(/\s+/g, ' ').trim().slice(0, 600) : c.draftObservation;
-    }
-    if (clients.some((c) => !w.obs[c.projectId])) return false;
-  }
-  job.observations = w.obs;
+// Keep report jobs in the existing delivery queue. Their factual text is calculated when the report is built.
+function waiReportStep(_env, job) {
   job.status = 'done';
   job.error = null;
   return true;
