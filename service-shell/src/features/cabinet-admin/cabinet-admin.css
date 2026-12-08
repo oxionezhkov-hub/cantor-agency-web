@@ -511,3 +511,24 @@
   border-radius: 9px;
   object-fit: cover;
 }
+.cabinet-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cabinet-invite .owner-checklist-links {
+  flex-wrap: wrap;
+}
+.sandbox-staff {
+  margin-top: 20px;
+}
+.sandbox-staff fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sandbox-staff legend {
+  margin-bottom: 4px;
+  color: var(--cabinet-muted);
+  font-size: 13px;
+}
