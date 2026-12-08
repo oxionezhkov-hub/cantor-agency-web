@@ -187,6 +187,9 @@ test("real staff-cookie route uses its resolved workspace for the gallery render
       getByName(name) {
         if (name === "directory")
           return {
+            async connections() {
+              return [];
+            },
             async staff() {
               return { activeCabinetId: account, cabinetScope: "all" };
             },
