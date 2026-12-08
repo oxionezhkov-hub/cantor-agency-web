@@ -85,6 +85,7 @@ export type CabinetImportStatus = {
   autoAt?: number | null;
 };
 export type PreviewSnapshot = {
+  sandbox?: boolean;
   importStatus?: CabinetImportStatus;
   tutorProfile?: {
     fields: TutorProfile;

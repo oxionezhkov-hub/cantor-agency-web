@@ -143,6 +143,7 @@ export function Shell({
   marks.today = marks.stats + marks.ads + marks.chats;
   const selected = SECTIONS.find((item) => item.id === section)!;
 
+  const sandbox = getPreviewData()?.sandbox === true;
   const profileCard = (
     <button
       type="button"
@@ -174,7 +175,7 @@ export function Shell({
       </span>
       <span>
         <strong>{sampleCabinet.tutor}</strong>
-        <small>{sampleCabinet.subject}</small>
+        <small>{sandbox ? "Тестовый кабинет" : sampleCabinet.subject}</small>
       </span>
       {staffSwitcher && (
         <ChevronDown size={16} className="staff-cabinet-chevron" aria-hidden="true" />
@@ -215,7 +216,9 @@ export function Shell({
         ) : (
           profileCard
         )}
-        <SidebarFunds mobileOpen={mobileMenuOpen} onNavigate={() => setMobileMenuOpen(false)} />
+        {!sandbox && (
+          <SidebarFunds mobileOpen={mobileMenuOpen} onNavigate={() => setMobileMenuOpen(false)} />
+        )}
         <nav
           ref={navRef}
           id="service-navigation"

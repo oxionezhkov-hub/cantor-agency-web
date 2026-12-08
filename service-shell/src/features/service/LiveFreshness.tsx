@@ -53,6 +53,7 @@ export function LiveFreshness() {
     };
   }, [open]);
   const p = getPreviewData();
+  if (p?.sandbox) return null;
   const named = Boolean(p?.workspaceId);
   const job = p?.importStatus;
   const namedSources = [
