@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { CabinetError, cabinetRequest } from "../cabinet-admin/client";
+import { CabinetError, cabinetRequest } from "../cabinet-admin/client.ts";
 import { getPreviewData } from "./preview-data.ts";
 
 export const sandboxAreas = ["ads", "crm", "preferences"] as const;
