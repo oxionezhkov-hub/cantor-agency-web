@@ -22,16 +22,9 @@ export function LeadFollowups({
   function outcome(e: FormEvent) {
     e.preventDefault();
     try {
-      changeDemoCrm((s) =>
-        addOutcome(
-          s,
-          s.workspaceId,
-          leadId,
-          summary,
-          new Date().toISOString(),
-          crypto.randomUUID(),
-        ),
-      );
+      const at = new Date().toISOString();
+      const id = crypto.randomUUID();
+      changeDemoCrm((s) => addOutcome(s, s.workspaceId, leadId, summary, at, id));
       setSummary("");
       setTitle("Связаться после диагностики");
       setError("");
@@ -43,16 +36,9 @@ export function LeadFollowups({
     e.preventDefault();
     try {
       if (!due) throw new Error("Выберите дату и время");
-      changeDemoCrm((s) =>
-        addFollowup(
-          s,
-          s.workspaceId,
-          leadId,
-          title,
-          new Date(due + ":00+03:00").toISOString(),
-          crypto.randomUUID(),
-        ),
-      );
+      const at = new Date(due + ":00+03:00").toISOString();
+      const id = crypto.randomUUID();
+      changeDemoCrm((s) => addFollowup(s, s.workspaceId, leadId, title, at, id));
       setTitle("");
       setDue("");
       setError("");

@@ -1,4 +1,11 @@
 import {
+  readSandbox,
+  retrySandbox,
+  updateSandbox,
+  useSandboxStatus,
+  useSandboxValue,
+} from "./sandbox-state.ts";
+import {
   useEffect,
   useMemo,
   useRef,
@@ -129,6 +136,8 @@ const initial: State = {
 };
 function load(): State {
   const preview = getPreviewData();
+  if (preview?.sandbox)
+    return readSandbox<State>("ads") ?? { items: [], sheet: "", tab: "", history: [] };
   if (preview?.workspaceId) {
     return {
       items: preview.ads.map((ad) => liveListingFields(ad, previewAdTotals(ad.id))),
@@ -225,13 +234,17 @@ function newListing(): Listing {
   };
 }
 export function AdsWorkspace({ focus }: { focus?: string }) {
-  const [state, setState] = useState<State>(load);
+  const [pageState, setState] = useState<State>(load);
+  const sandboxState = useSandboxValue<State>("ads");
+  const sandboxStatus = useSandboxStatus("ads");
+  const sandbox = Boolean(getPreviewData()?.sandbox);
+  const state = sandbox ? (sandboxState ?? pageState) : pageState;
   const localChanges = useRef(new Map<string, Partial<Listing>>());
   useEffect(() => {
     const knownIds = new Set(initial.items.map((item) => item.id));
     const sync = () => {
       const p = getPreviewData();
-      if (!p) return;
+      if (!p || p.sandbox) return;
       setState((current) => {
         const previous = new Map(current.items.map((item) => [item.id, item]));
         const present = new Set(p.ads.map((item) => item.id));
@@ -354,6 +367,48 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
     };
   }, [editing]);
   function persist(next: State) {
+    if (sandbox) {
+      try {
+        updateSandbox<State>("ads", (remote) => {
+          const base = remote ?? { items: [], history: [], sheet: "", tab: "" };
+          const before = new Map(state.items.map((item) => [item.id, item]));
+          const after = new Map(next.items.map((item) => [item.id, item]));
+          const items = base.items.filter((item) => !before.has(item.id) || after.has(item.id));
+          for (const [id, item] of after) {
+            const previous = before.get(id);
+            if (previous === item) continue;
+            const index = items.findIndex((entry) => entry.id === id);
+            if (!previous) {
+              if (index < 0) items.push(item);
+              continue;
+            }
+            if (index < 0) continue;
+            const current = { ...items[index] };
+            for (const key of Object.keys(item) as (keyof Listing)[]) {
+              if (!Object.is(previous[key], item[key]))
+                Object.assign(current, { [key]: item[key] });
+            }
+            items[index] = current;
+          }
+          return {
+            ...base,
+            items,
+            sheet: next.sheet !== state.sheet ? next.sheet : base.sheet,
+            tab: next.tab !== state.tab ? next.tab : base.tab,
+            history:
+              next.history !== state.history
+                ? [next.history[0], ...base.history].filter(Boolean).slice(0, 100)
+                : base.history,
+          };
+        });
+        return true;
+      } catch (error) {
+        setNotice(
+          error instanceof Error ? error.message : "Не удалось сохранить тестовое объявление.",
+        );
+        return false;
+      }
+    }
     if (getPreviewData()) {
       setState(next);
       setNotice("Изменения действуют до обновления страницы и не отправлены в Авито.");
@@ -369,7 +424,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
     }
   }
   function commit(items: Listing[], text: string) {
-    if (getPreviewData()) {
+    if (getPreviewData() && !sandbox) {
       const before = new Map(state.items.map((item) => [item.id, item]));
       for (const item of items) {
         const old = before.get(item.id);
@@ -418,9 +473,11 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
       if (tab === "generate") create();
       else setEdit(null);
       setNotice(
-        getPreviewData()
-          ? "Изменения действуют до обновления страницы и не отправлены в Авито."
-          : "Изменения сохранены в этом браузере.",
+        sandbox
+          ? ""
+          : getPreviewData()
+            ? "Изменения действуют до обновления страницы и не отправлены в Авито."
+            : "Изменения сохранены в этом браузере.",
       );
     }
   }
@@ -1123,9 +1180,23 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
   const linkedFeed = sourceSnapshot?.feed;
   return (
     <div className="aw">
-      <div hidden={tab !== "offers"}>
-        <OfferMailings ads={state.items} />
-      </div>
+      {sandboxStatus && (
+        <div className="sandbox-save-status" role="status">
+          {sandboxStatus}
+          {sandboxStatus.includes("не сохранены") && (
+            <button className="st-button" type="button" onClick={() => retrySandbox("ads")}>
+              Повторить сохранение
+            </button>
+          )}
+        </div>
+      )}
+      {sandbox ? (
+        tab === "offers" && <p className="aw-notice">Рассылки требуют подключения Авито.</p>
+      ) : (
+        <div hidden={tab !== "offers"}>
+          <OfferMailings ads={state.items} />
+        </div>
+      )}
       {notice && !edit && (
         <div className="aw-notice" role="status">
           {notice}

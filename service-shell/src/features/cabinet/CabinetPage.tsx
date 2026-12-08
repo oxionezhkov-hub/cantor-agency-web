@@ -1,3 +1,9 @@
+import {
+  retrySandbox,
+  updateSandbox,
+  useSandboxStatus,
+  useSandboxValue,
+} from "../service/sandbox-state.ts";
 import { Link } from "@tanstack/react-router";
 import { TutorProfilePage } from "../service/tutor-profile.tsx";
 import {
@@ -168,27 +174,36 @@ export function CabinetPage({
   const notice = noticeState.page === tab ? noticeState.text : "";
   const setNotice = (text: string) => setNoticeState({ page: tab, text });
   const source = getPreviewData();
+  const sandbox = Boolean(source?.sandbox);
+  type Profile = { name: string; zone: string; email: string; telegram: string };
+  const sharedPreferences = useSandboxValue<{
+    profile?: Profile;
+    review?: { rating: number; text: string };
+  }>("preferences");
+  const sandboxStatus = useSandboxStatus("preferences");
+  const profile = sandbox ? sharedPreferences?.profile : undefined;
   const notification = useNotificationPreferences(
     source?.workspaceId ||
       (source as { accountId?: string } | null)?.accountId ||
       source?.tutor ||
       "example",
     !source?.workspaceId,
+    sandbox,
   );
   const { email, channels, events } = notification;
   const setEmail = (value: string) => notification.update({ email: value });
   const setChannels = (value: boolean[]) => notification.update({ channels: value });
   const setEvents = (value: boolean[]) => notification.update({ events: value });
-  const [profileEmail, setProfileEmail] = useState("");
-  const [telegram, setTelegram] = useState("");
+  const [profileEmail, setProfileEmail] = useState(profile?.email ?? "");
+  const [telegram, setTelegram] = useState(profile?.telegram ?? "");
   const [hoverRating, setHoverRating] = useState(0);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
-  const [rating, setRating] = useState(0),
-    [review, setReview] = useState(""),
+  const [rating, setRating] = useState(sharedPreferences?.review?.rating ?? 0),
+    [review, setReview] = useState(sharedPreferences?.review?.text ?? ""),
     [reviewOpen, setReviewOpen] = useState(false),
-    [name, setName] = useState(sampleCabinet.tutor),
-    [zone, setZone] = useState("moscow"),
+    [name, setName] = useState(profile?.name ?? (sandbox ? "" : sampleCabinet.tutor)),
+    [zone, setZone] = useState(profile?.zone ?? "moscow"),
     [apiOpen, setApiOpen] = useState(false),
     [accountId, setAccountId] = useState(
       (getPreviewData() as { accountId?: string } | null)?.accountId ?? "",
@@ -200,6 +215,19 @@ export function CabinetPage({
     month: "long",
     year: "numeric",
   });
+  function saveProfile() {
+    if (!name.trim()) return setNotice("Укажите имя");
+    if (!sandbox) return setNotice("Профиль сохранён");
+    try {
+      updateSandbox<{ profile?: Profile }>("preferences", (previous) => ({
+        ...previous,
+        profile: { name: name.trim(), zone, email: profileEmail.trim(), telegram: telegram.trim() },
+      }));
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Не удалось сохранить тестовый профиль.");
+    }
+  }
   const choose = (i: number) => {
     setPicker(false);
     setConfigure(false);
@@ -271,6 +299,16 @@ export function CabinetPage({
   );
   return (
     <div className="st-settings" data-comment-anchor={`settings-${tab}`}>
+      {sandboxStatus && (
+        <div className="sandbox-save-status" role="status">
+          {sandboxStatus}
+          {sandboxStatus.includes("не сохранены") && (
+            <button className="st-button" type="button" onClick={() => retrySandbox("preferences")}>
+              Повторить сохранение
+            </button>
+          )}
+        </div>
+      )}
       {notice && (
         <div className="st-notice" role="status">
           {notice}
@@ -284,10 +322,10 @@ export function CabinetPage({
         <>
           <section className="st-card">
             <div className="st-heading-row">
-              <h3>Кабинет Авито</h3>
-              <span className="st-connected">
+              <h3>{sandbox ? "Тестовый кабинет" : "Кабинет Авито"}</h3>
+              <span className={sandbox ? "st-neutral-status" : "st-connected"}>
                 <span />
-                Подключён
+                {sandbox ? "Авито не подключён" : "Подключён"}
               </span>
             </div>
             <div className="st-account-summary">
@@ -295,11 +333,11 @@ export function CabinetPage({
                 {source?.tutorAvatarUrl && !avatarFailed ? (
                   <img
                     src={source.tutorAvatarUrl}
-                    alt={sampleCabinet.tutor}
+                    alt={source?.tutor || sampleCabinet.tutor}
                     onError={() => setAvatarFailed(true)}
                   />
                 ) : (
-                  sampleCabinet.tutor
+                  (source?.tutor || sampleCabinet.tutor)
                     .split(" ")
                     .map((n) => n[0])
                     .slice(0, 2)
@@ -307,32 +345,36 @@ export function CabinetPage({
                 )}
               </div>
               <div className="st-account-identity">
-                <strong>{sampleCabinet.tutor}</strong>
-                <p>{sampleCabinet.subject}</p>
+                <strong>{source?.tutor || sampleCabinet.tutor}</strong>
+                {!sandbox && <p>{sampleCabinet.subject}</p>}
               </div>
               {session && <CabinetSessionPanel session={session} />}
             </div>
-            <div className="st-actions st-account-actions">
-              <a
-                className="st-button"
-                href={source?.profileFacts?.confirmed?.profileUrl || "https://www.avito.ru/profile"}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Открыть кабинет
-                <ArrowUpRight size={15} />
-              </a>
-              <button
-                className="st-button"
-                aria-expanded={apiOpen}
-                onClick={() => setApiOpen(!apiOpen)}
-              >
-                Параметры подключения
-                <ChevronRight size={15} />
-              </button>
-              <AvitoAudit />
-              <LiveFreshness />
-            </div>
+            {!sandbox && (
+              <div className="st-actions st-account-actions">
+                <a
+                  className="st-button"
+                  href={
+                    source?.profileFacts?.confirmed?.profileUrl || "https://www.avito.ru/profile"
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Открыть кабинет
+                  <ArrowUpRight size={15} />
+                </a>
+                <button
+                  className="st-button"
+                  aria-expanded={apiOpen}
+                  onClick={() => setApiOpen(!apiOpen)}
+                >
+                  Параметры подключения
+                  <ChevronRight size={15} />
+                </button>
+                <AvitoAudit />
+                <LiveFreshness />
+              </div>
+            )}
             {apiOpen && (
               <div className="st-connection-fields">
                 <div className="st-form-grid">
@@ -430,10 +472,7 @@ export function CabinetPage({
                 />
               </label>
             </div>
-            <button
-              className="st-button"
-              onClick={() => setNotice(name.trim() ? "Профиль сохранён" : "Укажите имя")}
-            >
+            <button className="st-button" onClick={saveProfile}>
               Сохранить профиль
             </button>
           </section>
@@ -498,10 +537,12 @@ export function CabinetPage({
             {channels[1] && (
               <div className="st-telegram-connect">
                 <span>Бот не подключён</span>
-                <a href={manager} target="_blank" rel="noreferrer">
-                  Подключить через менеджера
-                  <ArrowUpRight size={14} />
-                </a>
+                {!sandbox && (
+                  <a href={manager} target="_blank" rel="noreferrer">
+                    Подключить через менеджера
+                    <ArrowUpRight size={14} />
+                  </a>
+                )}
               </div>
             )}
           </section>
@@ -533,7 +574,12 @@ export function CabinetPage({
           )}
         </>
       )}
-      {tab === "tariff" && (
+      {tab === "tariff" && sandbox && (
+        <section className="st-card">
+          <h3>Оплата в тестовом кабинете недоступна</h3>
+        </section>
+      )}
+      {tab === "tariff" && !sandbox && (
         <>
           <section className="st-current">
             <div>
@@ -673,8 +719,23 @@ export function CabinetPage({
                 <button
                   className="st-button"
                   onClick={() => {
+                    if (sandbox) {
+                      try {
+                        updateSandbox<{ review?: { rating: number; text: string } }>(
+                          "preferences",
+                          (previous) => ({
+                            ...previous,
+                            review: { rating, text: review.trim() },
+                          }),
+                        );
+                      } catch (error) {
+                        setNotice(
+                          error instanceof Error ? error.message : "Не удалось сохранить отзыв.",
+                        );
+                        return;
+                      }
+                    } else setNotice("Отзыв сохранён");
                     setReviewOpen(false);
-                    setNotice("Отзыв сохранён");
                   }}
                 >
                   Сохранить отзыв

@@ -1,3 +1,4 @@
+import { retrySandbox, useSandboxStatus } from "./sandbox-state.ts";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -98,9 +99,14 @@ export function LeadWorkspace({
   view?: "crm" | "ai";
 }) {
   const { state, storageError } = useDemoCrm();
+  const sandbox = Boolean(getPreviewData()?.sandbox);
+  const sandboxStatus = useSandboxStatus("crm");
+  const [creating, setCreating] = useState(false);
+  const [clientName, setClientName] = useState("");
+  const [initialMessage, setInitialMessage] = useState("");
   const activeAdapter =
     adapter ??
-    (getPreviewData()?.workspaceId === state.workspaceId
+    (sandbox && getPreviewData()?.workspaceId === state.workspaceId
       ? createExampleAdapter(state.workspaceId)
       : getPreviewData()
         ? liveReadOnlyAdapter
@@ -178,7 +184,7 @@ export function LeadWorkspace({
     }
   }
   useEffect(() => {
-    if (!selectedId || !historyLeadReady || !getPreviewData()) return;
+    if (!selectedId || !historyLeadReady || !getPreviewData() || sandbox) return;
     const controller = new AbortController();
     void loadHistory(selectedId, 0, controller.signal);
     const timer = setInterval(() => {
@@ -188,7 +194,7 @@ export function LeadWorkspace({
       controller.abort();
       clearInterval(timer);
     };
-  }, [selectedId, historyLeadReady]);
+  }, [selectedId, historyLeadReady, sandbox]);
 
   const [filter, setFilter] = useState<"unanswered" | "reminders" | null>(null),
     [searching, setSearching] = useState(false),
@@ -218,6 +224,46 @@ export function LeadWorkspace({
       /* Reading is still possible when storage is unavailable. */
     }
     navigate({ to: "/", search: { section: "chats", focus: id } });
+  }
+  function createDialogue(event: React.FormEvent) {
+    event.preventDefault();
+    const name = clientName.trim(),
+      text = initialMessage.trim();
+    if (!name || !text) return;
+    const id = crypto.randomUUID();
+    const studentId = crypto.randomUUID();
+    const messageId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    try {
+      changeDemoCrm((state) =>
+        state.leads.some((lead) => lead.id === id)
+          ? state
+          : {
+              ...state,
+              students: [...state.students, { id: studentId, name }],
+              leads: [...state.leads, { id, studentId, name, adId: null, createdAt: at }],
+              messages: [
+                ...(state.messages ?? []),
+                {
+                  id: messageId,
+                  leadId: id,
+                  author: "client",
+                  text,
+                  at,
+                  kind: "text",
+                  delivery: "local",
+                },
+              ],
+            },
+      );
+      setCreating(false);
+      setClientName("");
+      setInitialMessage("");
+      setMoveError("");
+      open(id);
+    } catch (error) {
+      setMoveError(error instanceof Error ? error.message : "Не удалось создать тестовый диалог.");
+    }
   }
   function back() {
     setSelectedId(null);
@@ -276,6 +322,11 @@ export function LeadWorkspace({
           {storageError}
         </p>
       ) : null}
+      {sandboxStatus.includes("не сохранены") && (
+        <button type="button" className="st-button" onClick={() => retrySandbox("crm")}>
+          Повторить сохранение
+        </button>
+      )}
       {view === "ai" ? (
         <AiManager />
       ) : view === "crm" ? (
@@ -338,6 +389,38 @@ export function LeadWorkspace({
                 </>
               )}
             </div>
+            {sandbox && (
+              <div className="sandbox-dialog-tools">
+                <button type="button" className="st-button" onClick={() => setCreating(!creating)}>
+                  {creating ? "Отмена" : "Создать тестовый диалог"}
+                </button>
+                {creating && (
+                  <form onSubmit={createDialogue}>
+                    <label>
+                      Имя собеседника
+                      <input
+                        value={clientName}
+                        onChange={(event) => setClientName(event.target.value)}
+                        maxLength={120}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Первое сообщение
+                      <textarea
+                        value={initialMessage}
+                        onChange={(event) => setInitialMessage(event.target.value)}
+                        maxLength={5000}
+                        required
+                      />
+                    </label>
+                    <button type="submit" className="st-button">
+                      Создать
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
             <div className="workbench-list-items">
               {found.map(({ lead, waiting, reminder, messages }) => (
                 <button
@@ -563,7 +646,7 @@ function ContactChat({
     if (managedAi) void loadAiSettings().catch(() => {});
   }, [managedAi]);
   const mode = lead.mode ?? aiSetup.mode,
-    ai = mode !== "manual";
+    ai = mode !== "manual" && !getPreviewData()?.sandbox;
   const popup = useRef<HTMLDivElement>(null),
     messageBox = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
@@ -780,7 +863,7 @@ function ContactChat({
           className="reply-ack"
           aria-label="Подготовить ответ ИИ"
           title="Подготовить ответ ИИ"
-          disabled={generating}
+          disabled={generating || Boolean(getPreviewData()?.sandbox)}
           onClick={async () => {
             setGenerating(true);
             setError("");
@@ -1066,7 +1149,8 @@ function ContactChat({
                         </button>
                       ) : null}
                       {m.editedAt ? <span title={stamp(m.editedAt)}>изменено</span> : null}
-                      {m.delivery === "local" && !getPreviewData() ? (
+                      {m.delivery === "local" &&
+                      (!getPreviewData() || getPreviewData()?.sandbox) ? (
                         <span title="Сохранено только в локальном примере, не отправлено в Авито">
                           локально
                         </span>
@@ -1235,12 +1319,16 @@ function ContactChat({
                     className="icon-control attachment-control"
                     aria-label="Прикрепить файл"
                     title={
-                      adapter.kind === "sample"
+                      adapter.kind === "sample" && !getPreviewData()?.sandbox
                         ? "Прикрепить файл"
                         : "Вложения не подключены для этого канала"
                     }
                     disabled={
-                      adapter.kind !== "sample" || sending || preparing || Boolean(editingMessage)
+                      adapter.kind !== "sample" ||
+                      Boolean(getPreviewData()?.sandbox) ||
+                      sending ||
+                      preparing ||
+                      Boolean(editingMessage)
                     }
                     onClick={() => fileInput.current?.click()}
                   >
@@ -1274,9 +1362,16 @@ function ContactChat({
                       className="icon-control voice-control"
                       aria-label="Записать голосовое"
                       title={
-                        adapter.kind === "sample" ? "Записать голосовое" : "Голосовые не подключены"
+                        adapter.kind === "sample" && !getPreviewData()?.sandbox
+                          ? "Записать голосовое"
+                          : "Голосовые не подключены"
                       }
-                      disabled={adapter.kind !== "sample" || sending || preparing}
+                      disabled={
+                        adapter.kind !== "sample" ||
+                        Boolean(getPreviewData()?.sandbox) ||
+                        sending ||
+                        preparing
+                      }
                       onClick={() => void startRecording()}
                     >
                       <Mic size={18} />
@@ -1321,9 +1416,19 @@ function ContactChat({
                       type="button"
                       className="send-control"
                       aria-label={
-                        editingMessage ? "Сохранить изменения сообщения" : "Отправить сообщение"
+                        editingMessage
+                          ? "Сохранить изменения сообщения"
+                          : getPreviewData()?.sandbox
+                            ? "Добавить ответ в тестовый диалог"
+                            : "Отправить сообщение"
                       }
-                      title={editingMessage ? "Сохранить изменения" : "Отправить · Enter"}
+                      title={
+                        editingMessage
+                          ? "Сохранить изменения"
+                          : getPreviewData()?.sandbox
+                            ? "Добавить тестовый ответ · Enter"
+                            : "Отправить · Enter"
+                      }
                       disabled={(!text.trim() && !attachment) || sending || preparing}
                       onClick={() => void send()}
                     >
