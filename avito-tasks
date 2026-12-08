@@ -162,7 +162,9 @@ a{color:inherit}
 .notif:hover{background:var(--sunken)}
 .notif .n-ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none}
 .notif .n-text{font-size:14px;color:var(--text);line-height:1.4}
-.notif .n-time{font-size:12px;color:var(--faint);margin-top:3px}
+.notif .n-time{display:block;font-size:12px;color:var(--faint);margin-top:3px}
+.notif .n-source{display:block;font-size:12px;color:var(--text);margin-top:4px;overflow-wrap:anywhere}
+.notif-source-link{display:inline-block;margin:0 12px 8px 58px;font-size:12px;color:var(--accent);text-decoration:underline}
 .notif.unread .n-text{color:var(--ink);font-weight:500}
 .notif.unread::after{content:'';width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;margin-top:6px}
 
@@ -2345,10 +2347,13 @@ function openNotifications() {
       <div class="drawer-head"><h2>Уведомления</h2><button class="icon-btn" data-close aria-label="Закрыть">${ico('x')}</button></div>
       <div class="drawer-body">${list.length ? list.map((n) => {
         const [ic, bg, fg] = N_ICON[n.kind] || N_ICON.edited;
-        return `<button class="notif ${n.read ? '' : 'unread'}" data-task="${esc(n.taskId || '')}" data-ref="${esc(n.ref || '')}">
+        const source = n.source;
+        const link = /^https:\/\/t\.me\/c\/\d+\/(?:\d+\/)?\d+$/.test(source?.link || '') ? source.link : null;
+        const origin = source ? [source.location, source.author, source.sentAt].filter(Boolean).join(' · ') : '';
+        return `<div><button class="notif ${n.read ? '' : 'unread'}" data-task="${esc(n.taskId || '')}" data-ref="${esc(n.ref || '')}">
           <span class="n-ic" style="background:${bg};color:${fg}">${ico(ic)}</span>
-          <span style="flex:1;min-width:0"><div class="n-text">${esc(n.text)}</div><div class="n-time">${esc(ago(n.t, now))}</div></span>
-        </button>`;
+          <span style="flex:1;min-width:0"><span class="n-text">${esc(n.text)}</span>${origin ? `<span class="n-source">${esc(origin)}</span>` : ''}${source?.excerpt ? `<span class="n-source">«${esc(source.excerpt)}»</span>` : ''}<span class="n-time">${esc(ago(n.t, now))}</span></span>
+        </button>${link ? `<a class="notif-source-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Открыть сообщение в Telegram</a>` : ''}</div>`;
       }).join('') : `<div class="empty" style="margin:12px">${ico('inbox')}<div style="margin-top:6px">Пока тихо. Здесь появятся новые задачи для вас, сроки и отметки «готово».</div></div>`}
       ${S.me.tg ? '' : tgConnectUrl() ? `<div class="banner" style="margin:12px 4px"><div class="b-ic">${ico('tg')}</div><div class="b-text">Чтобы получать это и в Telegram — <a class="tg" data-tgconnect href="${esc(tgConnectUrl())}"><b>подключите бота</b></a>.</div></div>` : ''}
       </div>
