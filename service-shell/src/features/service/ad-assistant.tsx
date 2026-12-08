@@ -1,4 +1,4 @@
-import { campaignSuggestionUrl } from "./preview-data";
+import { campaignSuggestionUrl, getPreviewData } from "./preview-data";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ImagePlus, Sparkles } from "lucide-react";
 import { AdBriefChat } from "./ad-brief-chat";
@@ -16,6 +16,9 @@ type Draft = Omit<CampaignDraft, "city" | "price"> & { cities: string; price: st
 const words = (value: string) => value.toLocaleLowerCase("ru").match(/[\p{L}\d]{3,}/gu) ?? [];
 
 async function generate(input: object) {
+  if (getPreviewData()?.sandbox)
+    throw Error("Для тестового объявления можно заполнить бриф или собрать обложку по шаблону.");
+
   const response = await fetch(campaignSuggestionUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },

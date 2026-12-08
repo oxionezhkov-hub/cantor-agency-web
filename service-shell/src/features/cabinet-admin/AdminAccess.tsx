@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CabinetPortrait } from "./CabinetPortrait";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowRight,
   ClipboardList,
@@ -10,6 +11,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { cabinetReason, cabinetRequest } from "./client";
+import { SandboxStaff } from "./SandboxStaff";
 import "./cabinet-admin.css";
 
 type Job = {
@@ -31,6 +33,7 @@ type Account = {
   name: string;
   userId: string;
   configured: boolean;
+  source?: string;
   manager?: string;
   activationAllowed?: boolean;
   cabinet: Job | null;
@@ -43,6 +46,7 @@ type UnlinkedProject = {
 };
 type AccessLink = { id: string; name: string; revokedAt: number | null };
 type Details = {
+  portrait?: { uploadedAt: string } | null;
   cabinet: Job | null;
   accessLinks: AccessLink[];
   legacy: AccessLink[];
@@ -200,7 +204,15 @@ function Cabinets({ owner }: { owner: boolean }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<Account | null>(null);
   const [details, setDetails] = useState<Details | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"avito" | "sandbox" | null>(null);
+  const creationPanel = useRef<HTMLElement>(null);
+  const detailPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (adding) creationPanel.current?.focus();
+  }, [adding]);
+  useEffect(() => {
+    if (selected?.source === "sandbox") detailPanel.current?.focus();
+  }, [selected]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -267,7 +279,7 @@ function Cabinets({ owner }: { owner: boolean }) {
   function choose(account: Account) {
     setSelected(account);
     setDetails(null);
-    setAdding(false);
+    setAdding(null);
     setIssued(null);
     setError("");
   }
@@ -292,6 +304,24 @@ function Cabinets({ owner }: { owner: boolean }) {
       choose(response.account);
     });
   }
+  async function saveSandbox(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+    if (!name || busy) return;
+    await action(async () => {
+      const { account } = await cabinetRequest<{ account: Account }>("/api/admin/sandboxes", {
+        name,
+      });
+      setAccounts((rows) => [account, ...rows.filter(({ id }) => id !== account.id)]);
+      choose(account);
+    });
+  }
+  function showCreation(kind: "avito" | "sandbox") {
+    setAdding(adding === kind ? null : kind);
+    setSelected(null);
+    setError("");
+    setIssued(null);
+  }
   async function addLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -303,27 +333,39 @@ function Cabinets({ owner }: { owner: boolean }) {
     });
   }
   const job = details?.cabinet;
-  const loginPath = selected && `/cabinet?workspace=${selected.id}`;
+  const sandbox = selected?.source === "sandbox";
+  const issuedPath =
+    selected && issued
+      ? `/cabinet?${new URLSearchParams({ workspace: selected.id })}#${new URLSearchParams({ access: issued.token })}`
+      : null;
   return (
     <>
       <div className="cabinet-title">
         <div>
-          <h1>Кабинеты Авито</h1>
+          <h1>Кабинеты</h1>
           <p>Подключения, ход загрузки и доступ сотрудников</p>
         </div>
         {owner && (
-          <button
-            className="cabinet-button primary"
-            disabled={busy}
-            onClick={() => {
-              setAdding(!adding);
-              setSelected(null);
-              setError("");
-              setIssued(null);
-            }}
-          >
-            <Plus size={17} /> Подключить кабинет
-          </button>
+          <div className="cabinet-create-actions">
+            <button
+              type="button"
+              className="cabinet-button"
+              aria-expanded={adding === "sandbox"}
+              disabled={busy}
+              onClick={() => showCreation("sandbox")}
+            >
+              <Plus size={17} aria-hidden="true" /> Создать тестовый кабинет
+            </button>
+            <button
+              type="button"
+              className="cabinet-button primary"
+              aria-expanded={adding === "avito"}
+              disabled={busy}
+              onClick={() => showCreation("avito")}
+            >
+              <Plus size={17} aria-hidden="true" /> Подключить кабинет
+            </button>
+          </div>
         )}
       </div>
       {error && (
@@ -333,12 +375,14 @@ function Cabinets({ owner }: { owner: boolean }) {
       )}
       <div className="cabinet-admin-grid">
         <section className="cabinet-card" aria-labelledby="connections">
-          <h2 id="connections">Подключения</h2>
+          <h2 id="connections">Список кабинетов</h2>
           {loading ? (
-            <p role="status">Загружаем подключения…</p>
+            <p role="status">Загружаем кабинеты…</p>
           ) : !accounts.length ? (
             <p>
-              {owner ? "Добавьте первое подключение к Авито." : "Доступных кабинетов пока нет."}
+              {owner
+                ? "Подключите Авито или создайте тестовый кабинет."
+                : "Доступных кабинетов пока нет."}
             </p>
           ) : (
             <ul className="cabinet-accounts">
@@ -351,15 +395,19 @@ function Cabinets({ owner }: { owner: boolean }) {
                     onClick={() => choose(account)}
                   >
                     <strong>{account.name}</strong>
-                    <span>
-                      {account.manager ? `${account.manager} · ` : ""}
-                      {account.userId} ·{" "}
-                      {account.cabinet
-                        ? status[account.cabinet.status]
-                        : account.configured
-                          ? "Подключён · не активирован"
-                          : "Нужна настройка"}
-                    </span>
+                    {account.source === "sandbox" ? (
+                      <span>Тестовый · без Авито</span>
+                    ) : (
+                      <span>
+                        {account.manager ? `${account.manager} · ` : ""}
+                        {account.userId} ·{" "}
+                        {account.cabinet
+                          ? status[account.cabinet.status]
+                          : account.configured
+                            ? "Подключён · не активирован"
+                            : "Нужна настройка"}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
@@ -411,8 +459,32 @@ function Cabinets({ owner }: { owner: boolean }) {
             </button>
           )}
         </section>
-        {adding ? (
-          <section className="cabinet-card">
+        {adding === "sandbox" ? (
+          <section className="cabinet-card" tabIndex={-1} ref={creationPanel}>
+            <h2>Новый тестовый кабинет</h2>
+            <p>Кабинет создаётся пустым, без подключения к Авито.</p>
+            <form className="cabinet-form" onSubmit={(event) => void saveSandbox(event)}>
+              <label>
+                Название тестового кабинета
+                <input name="name" required maxLength={120} />
+              </label>
+              <div className="cabinet-create-actions">
+                <button className="cabinet-button primary" disabled={busy}>
+                  Создать кабинет
+                </button>
+                <button
+                  type="button"
+                  className="cabinet-button"
+                  disabled={busy}
+                  onClick={() => setAdding(null)}
+                >
+                  Отмена
+                </button>
+              </div>
+            </form>
+          </section>
+        ) : adding === "avito" ? (
+          <section className="cabinet-card" tabIndex={-1} ref={creationPanel}>
             <h2>Подключение к Авито</h2>
             <form className="cabinet-form" onSubmit={(e) => void saveConnection(e)}>
               <label>
@@ -444,7 +516,12 @@ function Cabinets({ owner }: { owner: boolean }) {
           </section>
         ) : (
           selected && (
-            <section className="cabinet-card" aria-labelledby="cabinet-name">
+            <section
+              className="cabinet-card"
+              aria-labelledby="cabinet-name"
+              ref={detailPanel}
+              tabIndex={-1}
+            >
               <div className="owner-checklist-links">
                 <h2 id="cabinet-name">{selected.name}</h2>
                 <LinkButton href={`/admin/checklist?workspace=${selected.id}`}>
@@ -453,7 +530,7 @@ function Cabinets({ owner }: { owner: boolean }) {
               </div>
               {!details ? (
                 <p role="status">Загружаем кабинет…</p>
-              ) : !job ? (
+              ) : !job && !sandbox ? (
                 <>
                   {owner ? (
                     <p>
@@ -485,78 +562,118 @@ function Cabinets({ owner }: { owner: boolean }) {
                 </>
               ) : (
                 <>
-                  <div className="cabinet-status" role="status">
-                    <strong>{status[job.status]}</strong>
-                    {phase[job.phase] && (
-                      <span>
-                        {phase[job.phase]}
-                        {["ads", "chats", "messages"].includes(job.phase)
-                          ? `, страница ${job.page + 1}`
-                          : ""}
-                      </span>
-                    )}
-                    <span>
-                      Объявлений {details.imported.ads || 0} · диалогов{" "}
-                      {details.imported.chats || 0} · сообщений {details.imported.messages || 0}
-                    </span>
-                    {job.error && (
-                      <span>
-                        {cabinetReason(job.error)}
-                        {job.attempts ? ` Попытка ${job.attempts} из 5.` : ""}
-                      </span>
-                    )}
-                    {job.nextAt && job.error && (
-                      <span>
-                        Следующая попытка в{" "}
-                        {new Date(job.nextAt).toLocaleTimeString("ru-RU", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    )}
-                    {job.status === "partial" && (
-                      <span>Часть данных недоступна. В кабинете показаны загруженные записи.</span>
-                    )}
-                    {Object.entries(job.unavailable || {}).map(([key, code]) => (
-                      <span key={key}>
-                        {phase[key]} · {cabinetReason(code)}
-                      </span>
-                    ))}
-                  </div>
-                  {job.autoAt && (
-                    <p>
-                      Следующее обновление{" "}
-                      {new Date(job.autoAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}{" "}
-                      МСК
-                    </p>
+                  {owner && endpoint && (
+                    <CabinetPortrait
+                      key={selected.id}
+                      endpoint={endpoint}
+                      portrait={details.portrait ?? null}
+                    />
                   )}
-                  {job.status !== "failed" && (
-                    <button
-                      className="cabinet-button quiet"
-                      disabled={busy || ["queued", "running"].includes(job.status)}
-                      onClick={() =>
-                        void action(async () => {
-                          await cabinetRequest(`${endpoint}/refresh`, {});
-                          await loadDetails(endpoint!);
-                        })
-                      }
-                    >
-                      <RefreshCw size={16} /> Обновить данные
-                    </button>
-                  )}
-                  {job.status === "failed" && (
-                    <button
-                      className="cabinet-button quiet"
-                      disabled={busy}
-                      onClick={() =>
-                        void action(async () => {
-                          await cabinetRequest(`${endpoint}/retry`, {});
-                          await loadDetails(endpoint!);
-                        })
-                      }
-                    >
-                      <RefreshCw size={16} /> Продолжить загрузку
-                    </button>
+                  {sandbox ? (
+                    <>
+                      <p>Тестовый кабинет без подключения к Авито.</p>
+                      {owner && endpoint && (
+                        <>
+                          <button
+                            type="button"
+                            className="cabinet-button primary"
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                await cabinetRequest(`${endpoint}/open`, {});
+                                location.assign("/");
+                              })
+                            }
+                          >
+                            Открыть кабинет
+                          </button>
+                          <SandboxStaff key={endpoint} endpoint={`${endpoint}/sandbox-staff`} />
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    job && (
+                      <>
+                        <div className="cabinet-status" role="status">
+                          <strong>{status[job.status]}</strong>
+                          {phase[job.phase] && (
+                            <span>
+                              {phase[job.phase]}
+                              {["ads", "chats", "messages"].includes(job.phase)
+                                ? `, страница ${job.page + 1}`
+                                : ""}
+                            </span>
+                          )}
+                          <span>
+                            Объявлений {details.imported.ads || 0} · диалогов{" "}
+                            {details.imported.chats || 0} · сообщений{" "}
+                            {details.imported.messages || 0}
+                          </span>
+                          {job.error && (
+                            <span>
+                              {cabinetReason(job.error)}
+                              {job.attempts ? ` Попытка ${job.attempts} из 5.` : ""}
+                            </span>
+                          )}
+                          {job.nextAt && job.error && (
+                            <span>
+                              Следующая попытка в{" "}
+                              {new Date(job.nextAt).toLocaleTimeString("ru-RU", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          )}
+                          {job.status === "partial" && (
+                            <span>
+                              Часть данных недоступна. В кабинете показаны загруженные записи.
+                            </span>
+                          )}
+                          {Object.entries(job.unavailable || {}).map(([key, code]) => (
+                            <span key={key}>
+                              {phase[key]} · {cabinetReason(code)}
+                            </span>
+                          ))}
+                        </div>
+                        {job.autoAt && (
+                          <p>
+                            Следующее обновление{" "}
+                            {new Date(job.autoAt).toLocaleString("ru-RU", {
+                              timeZone: "Europe/Moscow",
+                            })}{" "}
+                            МСК
+                          </p>
+                        )}
+                        {job.status !== "failed" && (
+                          <button
+                            className="cabinet-button quiet"
+                            disabled={busy || ["queued", "running"].includes(job.status)}
+                            onClick={() =>
+                              void action(async () => {
+                                await cabinetRequest(`${endpoint}/refresh`, {});
+                                await loadDetails(endpoint!);
+                              })
+                            }
+                          >
+                            <RefreshCw size={16} /> Обновить данные
+                          </button>
+                        )}
+                        {job.status === "failed" && (
+                          <button
+                            className="cabinet-button quiet"
+                            disabled={busy}
+                            onClick={() =>
+                              void action(async () => {
+                                await cabinetRequest(`${endpoint}/retry`, {});
+                                await loadDetails(endpoint!);
+                              })
+                            }
+                          >
+                            <RefreshCw size={16} /> Продолжить загрузку
+                          </button>
+                        )}
+                      </>
+                    )
                   )}
                   {owner && (
                     <>
@@ -648,7 +765,7 @@ function Cabinets({ owner }: { owner: boolean }) {
                           <Plus size={16} /> Создать ссылку
                         </button>
                       </form>
-                      {issued && (
+                      {issued && issuedPath && (
                         <div className="cabinet-invite" role="status">
                           <strong>{issued.link.name}</strong>
                           <p>После закрытия ссылку можно только выпустить заново.</p>
@@ -658,18 +775,24 @@ function Cabinets({ owner }: { owner: boolean }) {
                               className="cabinet-button primary"
                               disabled={busy}
                               onClick={() => {
-                                const link = new URL(loginPath!, location.origin);
-                                link.hash = new URLSearchParams({
-                                  access: issued.token,
-                                }).toString();
                                 navigator.clipboard
-                                  .writeText(link.href)
+                                  .writeText(new URL(issuedPath, location.origin).href)
                                   .then(() => setCopied(true))
                                   .catch(() => setError("Не удалось скопировать ссылку."));
                               }}
                             >
                               {copied ? "Скопировано" : "Скопировать ссылку"}
                             </button>
+                            {sandbox && (
+                              <a
+                                className="cabinet-button"
+                                href={issuedPath}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Открыть по ссылке
+                              </a>
+                            )}
                             <button
                               type="button"
                               className="cabinet-button quiet"

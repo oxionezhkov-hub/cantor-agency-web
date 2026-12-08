@@ -1,3 +1,4 @@
+import { refreshSandbox } from "../service/sandbox-state.ts";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { ServiceLoading } from "../service/ServiceLoading";
 import { PreviewAccess } from "../service/PreviewAccess";
@@ -97,13 +98,15 @@ export function CabinetAccess({ entry = false, ...props }: ViewProps & { entry?:
     const controller = new AbortController();
     const read = () => {
       cabinetRequest<Snapshot>("/api/cabinet/bootstrap", undefined, controller.signal)
-        .then((data) => {
+        .then(async (data) => {
           if (controller.signal.aborted) return;
           if ((staff || data.workspaceId) && data.workspaceId !== identity.workspaceId) {
             window.location.reload();
             return;
           }
           setPreviewData(data, "");
+          if (data.sandbox) await refreshSandbox(identity.workspaceId, controller.signal);
+          if (controller.signal.aborted) return;
           setSnapshot(data);
           setError("");
           window.dispatchEvent(new Event(PREVIEW_EVENT));

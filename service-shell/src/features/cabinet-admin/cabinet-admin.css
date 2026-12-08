@@ -484,3 +484,51 @@
     grid-template-columns: 1fr;
   }
 }
+
+.cabinet-portrait {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+.cabinet-portrait summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.cabinet-portrait .cabinet-form {
+  margin-top: 12px;
+}
+.cabinet-portrait-current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.cabinet-portrait-current img {
+  width: 48px;
+  height: 48px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+.cabinet-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cabinet-invite .owner-checklist-links {
+  flex-wrap: wrap;
+}
+.sandbox-staff {
+  margin-top: 20px;
+}
+.sandbox-staff fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sandbox-staff legend {
+  margin-bottom: 4px;
+  color: var(--cabinet-muted);
+  font-size: 13px;
+}

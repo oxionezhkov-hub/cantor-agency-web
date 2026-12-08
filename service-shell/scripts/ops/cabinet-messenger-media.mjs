@@ -36,19 +36,51 @@ export async function mediaChecksum(ownerId, kind, itemId, url) {
   );
   return [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
-export async function observedMessengerMedia(chat, ownerId, now = Date.now()) {
+export function canonicalAvitoProfile(value) {
+  if (typeof value !== "string" || value.length > 500) return null;
+  let u;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  if (
+    u.protocol !== "https:" ||
+    u.username ||
+    u.password ||
+    u.port ||
+    u.search ||
+    u.hash ||
+    !["avito.ru", "www.avito.ru"].includes(u.hostname)
+  )
+    return null;
+  const match = u.pathname.match(/^\/user\/([a-f0-9]{32})(?:\/profile)?\/?$/i);
+  return match ? match[1].toLowerCase() : null;
+}
+export async function observedMessengerMedia(
+  chat,
+  ownerId,
+  now = Date.now(),
+  ownerProfileUrl = null,
+) {
   ownerId = numeric(ownerId);
   if (!ownerId) return undefined;
   let avatar;
   for (const user of (Array.isArray(chat.users) ? chat.users : []).slice(0, 10)) {
     const profile = user.public_user_profile;
-    // Both documented IDs may be hashed. Never infer ownership by name, item or array order.
-    if (
-      numeric(user.id) !== ownerId ||
-      !profile ||
-      (profile.user_id != null && numeric(profile.user_id) !== ownerId)
-    )
-      continue;
+    if (!profile) continue;
+    const ownProfile = canonicalAvitoProfile(ownerProfileUrl),
+      userProfile = canonicalAvitoProfile(profile.url);
+    const numericContradiction = [numeric(user.id), numeric(profile.user_id)].some(
+      (value) => value && value !== ownerId,
+    );
+    if (numericContradiction) continue;
+    const byId =
+      numeric(user.id) === ownerId &&
+      (profile.user_id == null || numeric(profile.user_id) === ownerId);
+    const byOfficialProfile = Boolean(ownProfile && userProfile === ownProfile);
+    if (!byId && !byOfficialProfile) continue;
+    if (ownProfile && profile.url != null && userProfile !== ownProfile) continue;
     const images = profile.avatar?.images;
     const url = [
       images?.["256x256"],
@@ -57,10 +89,14 @@ export async function observedMessengerMedia(chat, ownerId, now = Date.now()) {
       profile.avatar?.default,
     ]
       .map(safeAvitoImage)
-      .find(Boolean);
+      .find((value) => value && !new URL(value).pathname.startsWith("/stub_avatars/"));
     // A generated initial is not a teacher's portrait or a material for an advertisement.
     if (url && !new URL(url).pathname.startsWith("/stub_avatars/"))
-      avatar = { url, key: await mediaChecksum(ownerId, "avatar", null, url) };
+      avatar = {
+        url,
+        key: await mediaChecksum(ownerId, "avatar", null, url),
+        proof: byId ? "owner-id" : "official-self-profile-url",
+      };
   }
   const context = chat.context?.type === "item" ? chat.context.value : null;
   const itemId = numeric(context?.id);

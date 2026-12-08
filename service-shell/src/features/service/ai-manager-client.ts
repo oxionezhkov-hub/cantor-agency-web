@@ -138,6 +138,7 @@ export function removeAiExample(id: string) {
 }
 
 export async function generateAi(messages: { role: string; content: string }[], feedback: string) {
+  if (getPreviewData()?.sandbox) throw Error("Внешняя генерация выключена в тестовом кабинете.");
   const s = await loadAiSettings();
   const examples: string[] = [];
   for (const { question, answer } of [...readAiExamples()].reverse()) {

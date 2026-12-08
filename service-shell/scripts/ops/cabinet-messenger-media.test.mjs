@@ -214,6 +214,9 @@ test("authenticated media route resolves only its cabinet and never proxies a ca
       getByName(name) {
         assert.equal(name, "cabinet:aaaaaaaaaaaa");
         return {
+          ownedFeedImage() {
+            return null;
+          },
           messengerImage(_token, key) {
             stubCalls++;
             return key === asset.key ? asset : null;
@@ -256,4 +259,39 @@ test("authenticated media route resolves only its cabinet and never proxies a ca
   } finally {
     globalThis.fetch = original;
   }
+});
+test("canonical official self profile URL proves the owner when numeric IDs are absent or nonnumeric", async () => {
+  const self = "https://www.avito.ru/user/0123456789abcdef0123456789abcdef/profile";
+  const raw = chat();
+  raw.users[1].id = "opaque";
+  raw.users[1].public_user_profile.user_id = "opaque";
+  raw.users[1].public_user_profile.url = "https://avito.ru/user/0123456789abcdef0123456789abcdef/";
+  assert.equal((await observedMessengerMedia(raw, own, 0, self)).avatar.url, portrait);
+  assert.equal(
+    (await observedMessengerMedia(raw, own, 0, self)).avatar.proof,
+    "official-self-profile-url",
+  );
+  assert.equal((await observedMessengerMedia(raw, own, 0, null)).avatar, undefined);
+  raw.users[1].id = 999;
+  assert.equal((await observedMessengerMedia(raw, own, 0, self)).avatar, undefined);
+  raw.users[1].id = "opaque";
+  raw.users[1].public_user_profile.url =
+    "https://www.avito.ru/user/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/profile";
+  assert.equal((await observedMessengerMedia(raw, own, 0, self)).avatar, undefined);
+});
+test("numeric owner ID does not override a contradictory self profile URL", async () => {
+  const raw = chat();
+  raw.users[1].public_user_profile.url =
+    "https://www.avito.ru/user/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/profile";
+  assert.equal(
+    (
+      await observedMessengerMedia(
+        raw,
+        own,
+        0,
+        "https://www.avito.ru/user/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/profile",
+      )
+    ).avatar,
+    undefined,
+  );
 });

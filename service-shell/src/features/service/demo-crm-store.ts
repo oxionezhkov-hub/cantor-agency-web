@@ -1,3 +1,4 @@
+import { readSandbox, updateSandbox, useSandboxStatus, useSandboxValue } from "./sandbox-state.ts";
 import { useEffect, useState } from "react";
 import { demoCrm, withDialogExamples } from "./crm-demo.ts";
 import { parseCrmState, recordPayment, bookAppointment, type CrmState } from "./crm.ts";
@@ -8,7 +9,11 @@ let protectedPreviewState: CrmState | null = null;
 function previewCrm(): CrmState {
   const workspaceId = getPreviewData()?.workspaceId;
   if (!workspaceId) return protectedPreviewState ?? demoCrm;
-  if (protectedPreviewState?.workspaceId === workspaceId) return protectedPreviewState;
+  const preview = getPreviewData();
+  if (preview?.sandbox) {
+    const saved = readSandbox<CrmState>("crm");
+    if (saved && saved.workspaceId === workspaceId) return parseCrmState(saved);
+  } else if (protectedPreviewState?.workspaceId === workspaceId) return protectedPreviewState;
   return {
     version: 1,
     workspaceId,
@@ -88,6 +93,15 @@ export function readDemoCrm(): CrmState {
   return state;
 }
 export function changeDemoCrm(change: (state: CrmState) => CrmState): CrmState {
+  if (getPreviewData()?.sandbox) {
+    const fallback = previewCrm();
+    return updateSandbox<CrmState>("crm", (saved) => {
+      const current = saved?.workspaceId === fallback.workspaceId ? parseCrmState(saved) : fallback;
+      const next = parseCrmState(change(current));
+      if (next.workspaceId !== current.workspaceId) throw Error("Нет доступа");
+      return next;
+    });
+  }
   if (getPreviewData()) {
     const current = previewCrm();
     const next = parseCrmState(change(current));
@@ -104,7 +118,7 @@ export function changeDemoCrm(change: (state: CrmState) => CrmState): CrmState {
 }
 export function ingestPreviewLive() {
   const preview = getPreviewData();
-  if (!preview) return;
+  if (!preview || preview.sandbox) return;
   const current = previewCrm();
   const leads = new Map(current.leads.map((l) => [l.id, l])),
     students = new Map(current.students.map((s) => [s.id, s])),
@@ -153,6 +167,8 @@ if (typeof window !== "undefined") window.addEventListener(PREVIEW_EVENT, ingest
 export function useDemoCrm() {
   const [state, setState] = useState(() => (getPreviewData() ? previewCrm() : demoCrm));
   const [storageError, setStorageError] = useState("");
+  const sandboxState = useSandboxValue<CrmState>("crm");
+  const sandboxStatus = useSandboxStatus("crm");
   useEffect(() => {
     const sync = () => {
       try {
@@ -177,6 +193,9 @@ export function useDemoCrm() {
       window.removeEventListener(CRM_EVENT, sync);
       window.removeEventListener("storage", sync);
     };
-  }, []);
-  return { state, storageError };
+  }, [sandboxState]);
+  return {
+    state,
+    storageError: storageError || (sandboxStatus.includes("не сохранены") ? sandboxStatus : ""),
+  };
 }

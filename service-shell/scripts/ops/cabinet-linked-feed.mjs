@@ -1,6 +1,7 @@
+import { projectLinkedFeedTutorFacts } from "./cabinet-feed-tutor-facts.mjs";
 import { SourceError } from "./cabinet-source.mjs";
 
-export async function readLinkedFeed(store, accountId) {
+export async function readLinkedFeed(store, accountId, ownedAdIds, mapping) {
   if (!store) return null;
   const matches = [];
   let cursor;
@@ -33,6 +34,19 @@ export async function readLinkedFeed(store, accountId) {
   const feed = choices[0];
   if (!feed) return null;
   const saved = await store.get(`feedstat:${feed.slug}`, "json");
+  const builtAt =
+    typeof saved?.builtAt === "string" && Number.isFinite(Date.parse(saved.builtAt))
+      ? saved.builtAt
+      : null;
+  let content = { advertisedTutorFacts: null, descriptions: null };
+  if (feed.enabled === true && builtAt && ownedAdIds) {
+    try {
+      const xml = await store.get(`feedxml:${feed.slug}`);
+      content = projectLinkedFeedTutorFacts(xml, accountId, builtAt, ownedAdIds, mapping);
+    } catch {
+      // Feed status remains usable when the optional document is inaccessible.
+    }
+  }
   return {
     sheetUrl: `https://docs.google.com/spreadsheets/d/${feed.sheetId}/edit`,
     tabs: Array.isArray(feed.tabs)
@@ -43,18 +57,14 @@ export async function readLinkedFeed(store, accountId) {
       : [],
     enabled: feed.enabled === true,
     xmlUrl: null,
-    builtAt:
-      typeof saved?.builtAt === "string" && Number.isFinite(Date.parse(saved.builtAt))
-        ? saved.builtAt
-        : null,
+    builtAt,
+    ...content,
     adCount: Number.isSafeInteger(saved?.ads) && saved.ads >= 0 ? saved.ads : null,
     problems: Array.isArray(saved?.problems)
-      ? saved.problems
-          .slice(0, 30)
-          .map((problem) => ({
-            row: Number.isSafeInteger(problem?.row) ? problem.row : undefined,
-            msg: "Ошибка проверки строки",
-          }))
+      ? saved.problems.slice(0, 30).map((problem) => ({
+          row: Number.isSafeInteger(problem?.row) ? problem.row : undefined,
+          msg: "Ошибка проверки строки",
+        }))
       : [],
   };
 }

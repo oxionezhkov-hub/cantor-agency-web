@@ -43,18 +43,18 @@ export function StaffCabinetSwitcher({
         >
           <h2>Кабинеты</h2>
           <ul className="staff-cabinet-list">
-            {cabinets.map(({ id, name }) => {
+            {cabinets.map(({ id, name, sandbox }) => {
               const active = id === activeCabinetId;
               return (
                 <li key={id}>
                   {active ? (
                     <div className="staff-current-cabinet" aria-current="true">
-                      <span>{name}</span>
+                      <span>{sandbox ? `${name} · тестовый` : name}</span>
                       <Check size={16} aria-label="Текущий кабинет" />
                     </div>
                   ) : (
                     <button type="button" disabled={pending} onClick={() => void select(id)}>
-                      <span>{name}</span>
+                      <span>{sandbox ? `${name} · тестовый` : name}</span>
                     </button>
                   )}
                 </li>

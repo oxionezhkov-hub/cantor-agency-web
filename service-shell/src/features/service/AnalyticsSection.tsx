@@ -12,7 +12,13 @@ import {
 import { ads } from "./data.ts";
 import { useDemoCrm } from "./demo-crm-store.ts";
 import { leadProgress } from "./lead-workflow.ts";
-import { ANALYTICS_COVERAGE, adFilterLabel, adMatchesFilter, analyticsDates, buildAnalytics } from "./analytics-model.ts";
+import {
+  ANALYTICS_COVERAGE,
+  adFilterLabel,
+  adMatchesFilter,
+  analyticsDates,
+  buildAnalytics,
+} from "./analytics-model.ts";
 import { PaymentsSection } from "./crm-ui.tsx";
 import { ANALYTICS_TABS, analyticsTabFromFocus } from "./analytics-navigation.ts";
 import { AnalyticsToolbar } from "./AnalyticsToolbar.tsx";
@@ -254,8 +260,10 @@ const reportHeader = [
 export function AnalyticsSection({ focus }: { focus?: string }) {
   const { state: crm } = useDemoCrm();
   const tab = analyticsTabFromFocus(focus);
-  const [from, setFrom] = useState(ANALYTICS_COVERAGE.from),
-    [to, setTo] = useState(ANALYTICS_COVERAGE.to);
+  const snapshot = getPreviewData();
+  const availableRange = snapshot?.defaultPeriod ?? ANALYTICS_COVERAGE;
+  const [from, setFrom] = useState(availableRange.from),
+    [to, setTo] = useState(availableRange.to);
   const [adId, setAdId] = useState(""),
     [city, setCity] = useState("");
   const [metric, setMetric] = useState<"views" | "shows" | "contacts" | "all">("all");
@@ -271,17 +279,17 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
   const report = useMemo(
     () =>
       buildAnalytics({
-        from: invalid ? ANALYTICS_COVERAGE.from : from,
-        to: invalid ? ANALYTICS_COVERAGE.to : to,
+        from: invalid ? availableRange.from : from,
+        to: invalid ? availableRange.to : to,
         adId: adId || undefined,
         city: city || undefined,
         crm,
       }),
-    [from, to, adId, city, crm, invalid],
+    [from, to, adId, city, crm, invalid, snapshot, availableRange.from, availableRange.to],
   );
   const t = report.totals,
     c = report.crm,
-    hasTraffic = report.coverage.daysWithData > 0;
+    hasTraffic = report.periodTotalsOnly || report.coverage.daysWithData > 0;
   const mInt = (n: number) => (hasTraffic ? integer(n) : "—"),
     mRub = (n: number | null) => (hasTraffic ? rub(n) : "—"),
     mPct = (n: number | null) => (hasTraffic ? pct(n) : "—");
@@ -298,8 +306,8 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
       adMatchesFilter(l.adId, adId),
   );
   const reset = () => {
-    setFrom(ANALYTICS_COVERAGE.from);
-    setTo(ANALYTICS_COVERAGE.to);
+    setFrom(availableRange.from);
+    setTo(availableRange.to);
     setAdId("");
     setCity("");
   };
@@ -395,6 +403,7 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
       <AnalyticsToolbar
         from={from}
         to={to}
+        availableRange={availableRange}
         onFromChange={setFrom}
         onToChange={setTo}
         adId={adId}
@@ -404,7 +413,7 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
         onReset={reset}
         onExport={exportReport}
         invalid={invalid}
-        dirty={!!(adId || city || from !== ANALYTICS_COVERAGE.from || to !== ANALYTICS_COVERAGE.to)}
+        dirty={!!(adId || city || from !== availableRange.from || to !== availableRange.to)}
       />
       <span className="sr-only" role="status">
         {exported ? "CSV скачан" : ""}
@@ -416,14 +425,20 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
           <p>Выберите период от 1 до 366 дней.</p>
         </div>
       ) : (
-        <section className="an-report" data-comment-anchor={`analytics-${tab}`} aria-label={ANALYTICS_TABS.find((item) => item.id === tab)?.label}>
+        <section
+          className="an-report"
+          data-comment-anchor={`analytics-${tab}`}
+          aria-label={ANALYTICS_TABS.find((item) => item.id === tab)?.label}
+        >
           {!report.coverage.complete ? (
             <div className="an-notice">
               <CircleHelp size={17} />
               <p>
-                {hasTraffic
-                  ? "Рекламные данные есть только за часть периода."
-                  : "За выбранные даты рекламных данных нет."}
+                {report.periodTotalsOnly
+                  ? "Доступны итоги за период. Разбивка по дням для выбранных объявлений не получена."
+                  : hasTraffic
+                    ? "Рекламные данные есть только за часть периода."
+                    : "За выбранные даты рекламных данных нет."}
               </p>
             </div>
           ) : null}

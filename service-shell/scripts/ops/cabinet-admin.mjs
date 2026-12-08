@@ -1,3 +1,6 @@
+import { readCabinetPortrait } from "./cabinet-portrait.mjs";
+import { cabinetProfilePatch } from "./cabinet-tutor-context.mjs";
+import { fetchOwnedFeedImage } from "./cabinet-owned-feed-media.mjs";
 import { fetchOwnedAvitoImage } from "./cabinet-messenger-media.mjs";
 import { aiManager } from "./ai-manager.mjs";
 import { normalizeCabinetAiSettings } from "./cabinet-ai-settings.mjs";
@@ -60,8 +63,19 @@ async function staffSession(request, env) {
 }
 async function staffScope(env, grant) {
   if (grant.cabinetScope === "none") return [];
-  const projects = (await activeTrackerProjects(env)).filter(({ accountId }) => accountId);
-  return projects
+  const [inventory, current] = await Promise.all([
+    directory(env).connections(),
+    activeTrackerProjects(env).catch(() => []),
+  ]);
+  const sandboxes = inventory
+    .filter(
+      ({ source, assignedStaffIds }) =>
+        source === "sandbox" &&
+        (grant.cabinetScope === "all" || assignedStaffIds?.includes(grant.id)),
+    )
+    .map(({ id, name }) => ({ id, name, sandbox: true }));
+  const projects = current.filter(({ accountId }) => accountId);
+  const live = projects
     .filter(
       (project) =>
         project.managerId &&
@@ -69,6 +83,7 @@ async function staffScope(env, grant) {
         (grant.cabinetScope === "all" || project.managerId === grant.trackerAssigneeId),
     )
     .map(({ accountId: id, name }) => ({ id, name }));
+  return [...live, ...sandboxes];
 }
 const delegation = (hash, workspaceId) => digest(`staff-delegation:${hash}:${workspaceId}`);
 async function cabinetSession(request, env) {
@@ -254,6 +269,7 @@ async function inventory(env, cursor) {
     ...legacy.filter((account) => account && !ids.has(account.id)),
   ].filter(
     (entry) =>
+      entry.source === "sandbox" ||
       env.CABINET_MANAGED_ONLY !== "enabled" ||
       projects.some((project) => project.accountId === entry.id && project.manager),
   );
@@ -442,6 +458,7 @@ export function isCabinetApi(path) {
     path.startsWith("/api/cabinet/") ||
     path.startsWith("/api/staff/") ||
     path === "/api/admin/staff" ||
+    path === "/api/admin/sandboxes" ||
     path === "/api/admin/session" ||
     path === "/api/admin/login" ||
     path === "/api/admin/logout" ||
@@ -456,15 +473,37 @@ export async function cabinetApi(request, env) {
   const method = request.method;
   if (!env.CABINET_ADMIN) return fail("cabinet_unavailable", 503);
   if (!requestAllowed(request, url)) return fail("invalid_origin", 403);
+  const portrait = path.match(/^\/api\/admin\/cabinets\/([a-f0-9]{12})\/portrait$/);
+  if (portrait) {
+    if (!(await ownerAuthorized(request, env))) return fail("owner_required", 403);
+    const id = portrait[1];
+    if (
+      env.CABINET_MANAGED_ONLY === "enabled" &&
+      (await directory(env).connection(id))?.source !== "sandbox" &&
+      !(await activeTrackerProjects(env)).some(
+        (project) => project.accountId === id && project.manager,
+      )
+    )
+      return fail("cabinet_not_found", 404);
+    const stub = cabinet(env, id);
+    if (method === "GET") return imageResponse(await stub.ownerPortrait());
+    if (method !== "PUT") return fail("method_not_allowed", 405);
+    const bytes = await readCabinetPortrait(request);
+    return bytes ? asResult(await stub.setPortrait(bytes)) : fail("invalid_portrait", 400);
+  }
   const body =
     method === "POST"
       ? await readBody(
           request,
-          path === "/api/cabinet/ai-settings"
-            ? 128_000
-            : path === "/api/cabinet/ai-generate"
-              ? 60_000
-              : undefined,
+          path === "/api/cabinet/sandbox-state"
+            ? 512 * 1024
+            : path === "/api/cabinet/tutor-profile"
+              ? 48_000
+              : path === "/api/cabinet/ai-settings"
+                ? 128_000
+                : path === "/api/cabinet/ai-generate"
+                  ? 60_000
+                  : undefined,
         )
       : null;
   if (method === "POST" && !body) return fail("invalid_request");
@@ -498,6 +537,29 @@ export async function cabinetApi(request, env) {
         : staffLogout(env, staff.hash);
     if (path === "/api/admin/staff")
       return owner ? manageStaff(env, method, body) : fail("owner_required", 403);
+    if (path === "/api/admin/sandboxes") {
+      if (!owner) return fail("owner_required", 403);
+      if (method !== "POST") return fail("method_not_allowed", 405);
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (!name || name.length > 120 || /[\p{Cc}]/u.test(name)) return fail("invalid_cabinet_name");
+      const id = (await digest("Cantor local sandbox:" + name.toLocaleLowerCase("ru"))).slice(
+        0,
+        12,
+      );
+      const current = await directory(env).connection(id);
+      if (current && current.source !== "sandbox") return fail("cabinet_already_exists", 409);
+      const account = current || {
+        id,
+        name,
+        source: "sandbox",
+        configured: true,
+        assignedStaffIds: [],
+      };
+      const registration = await directory(env).register(account);
+      if (!registration.ok) return asResult(registration);
+      const activated = await cabinet(env, id).activate(account);
+      return result({ account: { ...account, cabinet: activated.cabinet } }, current ? 200 : 201);
+    }
     const staffCabinets = owner
       ? null
       : new Set((await staffScope(env, staff.grant)).map(({ id }) => id));
@@ -524,7 +586,9 @@ export async function cabinetApi(request, env) {
         owner
           ? current
           : {
-              accounts: current.accounts.filter(({ id }) => staffCabinets.has(id)),
+              accounts: current.accounts
+                .filter(({ id }) => staffCabinets.has(id))
+                .map(({ assignedStaffIds, ...entry }) => entry),
               unlinkedProjects: [],
               archivedProjects: [],
               cursor: null,
@@ -577,12 +641,34 @@ export async function cabinetApi(request, env) {
       return result({ account: { ...metadata, cabinet: await cabinet(env, id).summary() } }, 201);
     }
     const match = path.match(
-      /^\/api\/admin\/cabinets\/([a-f0-9]{12})(?:\/(activate|retry|employees|reset|revoke|access-links|reissue-link|revoke-link|refresh))?$/,
+      /^\/api\/admin\/cabinets\/([a-f0-9]{12})(?:\/(activate|retry|employees|reset|revoke|access-links|reissue-link|revoke-link|refresh|open|sandbox-staff))?$/,
     );
     if (!match) return fail("not_found", 404);
     const [, id, action] = match;
     if (!owner && !staffCabinets.has(id)) return fail("cabinet_not_found", 404);
     const stub = cabinet(env, id);
+    if (action === "open" || action === "sandbox-staff") {
+      if (!owner) return fail("owner_required", 403);
+      if (!(await stub.sandbox())) return fail("cabinet_not_found", 404);
+      if (action === "sandbox-staff") {
+        if (method === "GET") return asResult(await directory(env).sandboxAssignments(id));
+        if (method !== "POST") return fail("method_not_allowed", 405);
+        if (!Array.isArray(body.staffIds)) return fail("invalid_staff_grant");
+        return asResult(await directory(env).sandboxAssignments(id, body.staffIds));
+      }
+      if (method !== "POST") return fail("method_not_allowed", 405);
+      const token = random();
+      const session = await stub.attachStaff(await digest(token), {
+        id: "owner",
+        name: "Владелец",
+        expiry: Date.now() + 3600_000,
+      });
+      if (!session) return fail("cabinet_unavailable", 503);
+      const headers = new Headers(publicHeaders);
+      headers.append("set-cookie", cookie(staffCookie, "", 0));
+      headers.append("set-cookie", cookie("cantor_test_session", `${id}.${token}`, 3600));
+      return Response.json({ ok: true }, { headers });
+    }
     if (method === "GET" && !action) {
       const details = await stub.details();
       return result(owner ? details : { ...details, accessLinks: [], legacy: [] });
@@ -670,6 +756,25 @@ export async function cabinetApi(request, env) {
     const identity = await stub.identify(token);
     return identity ? result(identity) : fail("unauthorized", 401);
   }
+  if (path === "/api/cabinet/sandbox-state") {
+    if (method !== "GET" && method !== "POST") return fail("method_not_allowed", 405);
+    const area = method === "GET" ? url.searchParams.get("area") : body.area;
+    const requested = method === "GET" ? url.searchParams.get("workspaceId") : body.workspaceId;
+    if (requested !== workspaceId) return fail("cabinet_scope_required", 403);
+    if (!["ads", "crm", "preferences"].includes(area)) return fail("invalid_sandbox_area");
+    if (
+      method === "POST" &&
+      (!Number.isSafeInteger(body.revision) || body.revision < 0 || !Object.hasOwn(body, "value"))
+    )
+      return fail("invalid_sandbox_state");
+    return asResult(
+      await stub.sandboxState(
+        token,
+        area,
+        method === "POST" ? { revision: body.revision, value: body.value } : null,
+      ),
+    );
+  }
   if (path === "/api/cabinet/password" && method === "POST") {
     if (access.staff) return fail("method_not_allowed", 405);
     if (
@@ -684,6 +789,14 @@ export async function cabinetApi(request, env) {
       "set-cookie": cookie("cantor_test_session", `${workspaceId}.${data.token}`, 43200),
     });
   }
+  if (path === "/api/cabinet/tutor-profile" && method === "GET") {
+    return asResult(await stub.tutorProfile(token));
+  }
+  if (path === "/api/cabinet/tutor-profile" && method === "POST") {
+    if (body.workspaceId !== workspaceId) return fail("cabinet_scope_required", 403);
+    const patch = cabinetProfilePatch(body.fields);
+    return patch ? asResult(await stub.tutorProfile(token, patch)) : fail("invalid_profile");
+  }
   if (path === "/api/cabinet/ai-settings" && method === "GET") {
     return asResult(await stub.aiSettings(token));
   }
@@ -696,6 +809,7 @@ export async function cabinetApi(request, env) {
       : fail("invalid_ai_settings");
   }
   if (path === "/api/cabinet/ai-generate" && method === "POST") {
+    if ((await stub.identify?.(token))?.sandbox) return fail("sandbox_has_no_avito", 409);
     if (body.workspaceId !== workspaceId) return fail("cabinet_scope_required", 403);
     if (!env.AI || !env.CABINET_AI_LIMIT) return fail("ai_unavailable", 503);
     if (
@@ -745,6 +859,7 @@ export async function cabinetApi(request, env) {
       }),
       env,
       publicHeaders,
+      { confirmedProfile: scoped.profileContext },
     );
   }
   if (path === "/api/cabinet/refresh" && method === "POST") {
@@ -754,6 +869,21 @@ export async function cabinetApi(request, env) {
     const key = url.searchParams.get("key");
     if (!/^[a-f0-9]{64}$/.test(key || "") || [...url.searchParams.keys()].some((k) => k !== "key"))
       return fail("not_found", 404);
+    const approved = await stub.approvedPortrait?.(token, key);
+    if (approved) return imageResponse(approved);
+    const feedAsset = await stub.ownedFeedImage(token, key);
+    if (feedAsset) {
+      const image = await fetchOwnedFeedImage(env.CABINET_LEGACY_ACCOUNTS, workspaceId, feedAsset);
+      return image
+        ? new Response(image.body, {
+            headers: {
+              ...publicHeaders,
+              "content-type": image.type,
+              "referrer-policy": "no-referrer",
+            },
+          })
+        : fail("image_unavailable", 502);
+    }
     const asset = await stub.messengerImage(token, key);
     if (asset) {
       const image = await fetchOwnedAvitoImage(asset);
@@ -783,4 +913,16 @@ export async function cabinetApi(request, env) {
 }
 function asResult(data) {
   return data.error ? fail(data.error, data.status || 400) : result(data);
+}
+
+function imageResponse(body) {
+  return body
+    ? new Response(body, {
+        headers: {
+          ...publicHeaders,
+          "content-type": "image/jpeg",
+          "referrer-policy": "no-referrer",
+        },
+      })
+    : fail("not_found", 404);
 }
