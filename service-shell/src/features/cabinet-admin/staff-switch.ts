@@ -1,6 +1,6 @@
 import { cabinetRequest } from "./client";
 
-export type StaffCabinet = { id: string; name: string };
+export type StaffCabinet = { id: string; name: string; sandbox?: boolean };
 export type StaffSession = {
   staffId: string;
   name: string;

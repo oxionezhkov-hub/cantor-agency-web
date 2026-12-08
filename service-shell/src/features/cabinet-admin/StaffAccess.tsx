@@ -76,14 +76,14 @@ export function StaffAccess() {
         <>
           {!session.cabinets.length && <p>Вам пока не назначены кабинеты.</p>}
           <ul className="staff-cabinet-list">
-            {session.cabinets.map(({ id, name }) => (
+            {session.cabinets.map(({ id, name, sandbox }) => (
               <li key={id}>
                 <button
                   type="button"
                   disabled={Boolean(busy)}
                   onClick={() => void run(id, () => activateStaffCabinet(id))}
                 >
-                  <span>{name}</span>
+                  <span>{sandbox ? `${name} · тестовый` : name}</span>
                   <ChevronRight size={16} aria-hidden="true" />
                 </button>
               </li>
