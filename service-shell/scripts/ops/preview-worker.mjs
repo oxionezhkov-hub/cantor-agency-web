@@ -17,6 +17,7 @@ export default {
     if (path === "/api/cabinet/campaign/suggest") {
       const identity = await cabinetIdentity(request, env);
       if (!identity || identity.role !== "tester" || identity.mustChangePassword) return fail("unauthorized", 401);
+      if (identity.sandbox) return fail("sandbox_has_no_avito", 409);
       return campaignSuggestion(request, env, identity);
     }
 

@@ -58,6 +58,9 @@ const CREATE = `
     token TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES access_links(id), expiry INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS access_session_link ON access_sessions(link_id);
+  CREATE TABLE IF NOT EXISTS sandbox_state (
+    area TEXT PRIMARY KEY, revision INTEGER NOT NULL, value TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS cabinet_portrait (
     slot INTEGER PRIMARY KEY CHECK(slot=1), key TEXT NOT NULL, updated TEXT NOT NULL, image BLOB NOT NULL
   );
@@ -209,7 +212,58 @@ export class CabinetStorage extends DurableObject {
     );
     return { ok: true };
   }
+  sandboxAssignments(id, staffIds) {
+    const metadata = this.connection(id);
+    if (!metadata || metadata.source !== "sandbox") return own("cabinet_not_found", 404);
+    const staff = this.staff({ action: "list" }).filter(
+      (person) => person.cabinetScope === "assigned" && !person.revokedAt,
+    );
+    if (staffIds !== undefined) {
+      if (
+        !Array.isArray(staffIds) ||
+        staffIds.length > 100 ||
+        !staffIds.every((staffId) => staff.some(({ id }) => id === staffId))
+      )
+        return own("invalid_staff_grant", 400);
+      metadata.assignedStaffIds = [...new Set(staffIds)];
+      this.sql.exec("UPDATE connection SET metadata=? WHERE id=?", encode(metadata), id);
+    }
+    return {
+      staff,
+      assignedStaffIds: (metadata.assignedStaffIds || []).filter((id) =>
+        staff.some((person) => person.id === id),
+      ),
+    };
+  }
+  sandbox() {
+    const job = this.job();
+    return Boolean(job && this.connection(job.id)?.source === "sandbox");
+  }
+  sandboxState(token, area, patch) {
+    const identity = this.identify(token);
+    if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
+    if (!identity.sandbox) return own("sandbox_required", 403);
+    return this.ctx.storage.transactionSync(() => {
+      const row = this.one("SELECT revision,value FROM sandbox_state WHERE area=?", area);
+      const current = {
+        area,
+        revision: row?.revision ?? 0,
+        value: row ? JSON.parse(row.value) : null,
+      };
+      if (!patch) return current;
+      if (patch.revision !== current.revision) return own("sandbox_conflict", 409);
+      const revision = current.revision + 1;
+      this.sql.exec(
+        "INSERT OR REPLACE INTO sandbox_state VALUES(?,?,?)",
+        area,
+        revision,
+        encode(patch.value),
+      );
+      return { area, revision, value: patch.value };
+    });
+  }
   configure(metadata, encrypted) {
+    if (this.sandbox()) return own("sandbox_required", 409);
     if (this.job()?.status === "running" || this.job()?.status === "queued")
       return own("connection_busy", 409);
     this.sql.exec(
@@ -320,6 +374,30 @@ export class CabinetStorage extends DurableObject {
         await this.ctx.storage.setAlarm(previous.nextAt);
       return { cabinet: this.summary(), replayed: true };
     }
+    if (metadata.source === "sandbox") {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec(
+          "INSERT OR IGNORE INTO connection(id,metadata) VALUES(?,?)",
+          metadata.id,
+          encode(metadata),
+        );
+        const at = nowIso();
+        this.storeJob({
+          id: metadata.id,
+          status: "ready",
+          phase: "done",
+          page: 0,
+          steps: 0,
+          attempts: 0,
+          startedAt: at,
+          updatedAt: at,
+          nextAt: null,
+          error: null,
+          partial: false,
+        });
+      });
+      return { cabinet: this.summary(), replayed: false };
+    }
     if (
       metadata.source === "configured" &&
       !this.one(
@@ -355,6 +433,7 @@ export class CabinetStorage extends DurableObject {
     return { cabinet: this.summary(), replayed: false };
   }
   async refresh(session) {
+    if (this.sandbox()) return own("sandbox_has_no_avito", 409);
     if (session) {
       const identity = this.identify(session);
       if (!identity || identity.mustChangePassword) return own("unauthorized", 401);
@@ -465,6 +544,7 @@ export class CabinetStorage extends DurableObject {
     );
   }
   async retry() {
+    if (this.sandbox()) return own("sandbox_has_no_avito", 409);
     const job = this.job();
     if (!job) return own("cabinet_not_found", 404);
     if (job.status !== "failed") return { cabinet: this.summary(), replayed: true };
@@ -476,6 +556,7 @@ export class CabinetStorage extends DurableObject {
     return { cabinet: this.summary(), replayed: false };
   }
   async credentials(id) {
+    if (this.sandbox()) throw new Error("sandbox_has_no_avito");
     if (this.env.CABINET_SOURCE_MODE === "synthetic") return {};
     const managed = this.env.CABINET_TASKS_PROJECTS && (await activeTrackerProjects(this.env));
     const assigned = managed?.some((project) => project.accountId === id && project.manager);
@@ -572,6 +653,7 @@ export class CabinetStorage extends DurableObject {
     });
   }
   async alarm() {
+    if (this.sandbox()) return;
     const job = this.job();
     if (!job) return;
     if (!["queued", "running"].includes(job.status)) {
@@ -897,6 +979,7 @@ export class CabinetStorage extends DurableObject {
       workspaceId: this.job().id,
       employeeId: link.id,
       name: link.name,
+      ...(this.sandbox() ? { sandbox: true } : {}),
       mustChangePassword: false,
     };
   }
@@ -970,6 +1053,7 @@ export class CabinetStorage extends DurableObject {
       employeeId: employee.id,
       login: employee.login,
       name: employee.name,
+      ...(this.sandbox() ? { sandbox: true } : {}),
       mustChangePassword: Boolean(employee.temporary_until),
     };
   }
@@ -987,6 +1071,7 @@ export class CabinetStorage extends DurableObject {
         name: staff.name,
         mustChangePassword: false,
         staff: true,
+        ...(this.sandbox() ? { sandbox: true } : {}),
       };
     const access = this.one(
       "SELECT access_links.id,access_links.name,access_links.revoked_at FROM access_sessions JOIN access_links ON access_sessions.link_id=access_links.id WHERE token=? AND expiry>?",
@@ -1020,6 +1105,7 @@ export class CabinetStorage extends DurableObject {
     return { token, identity };
   }
   logout(token) {
+    this.sql.exec("DELETE FROM staff_delegations WHERE token=?", token);
     this.sql.exec("DELETE FROM access_sessions WHERE token=?", token);
     this.sql.exec("DELETE FROM sessions WHERE token=?", token);
   }
@@ -1096,6 +1182,7 @@ export class CabinetStorage extends DurableObject {
       feed: summary.autoload || undefined,
       adMetrics: summary["ad-metrics"] || undefined,
       workspaceId: job.id,
+      ...(this.sandbox() ? { sandbox: true } : {}),
       tutor: this.connection(job.id).name,
       tutorAvatarUrl: portrait
         ? `/api/cabinet/media?key=${portrait.key}`
