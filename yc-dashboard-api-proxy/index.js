@@ -27,6 +27,14 @@ function header(event, name) {
   return key ? headers[key] : undefined;
 }
 
+function upstreamErrorDetails(error) {
+  return {
+    name: error?.name,
+    code: error?.code,
+    message: String(error?.message || '').replace(/https?:\/\/[^\s'"<>]+/gi, '[URL]').slice(0, 240),
+  };
+}
+
 // Воркер → API Авито с российского адреса: ?p=/avito-api/<путь Авито>. С серверов Cloudflare
 // api.avito.ru с 19.10.2026 почти не отвечает (таймауты, 522), а отсюда — как обычно.
 // Только api.avito.ru и только с ключом, если в функции задан PROXY_KEY (тот же — в воркере,
@@ -115,7 +123,7 @@ async function avitoCall(event, method, avitoPath) {
   }
 }
 
-module.exports.handler = async function (event) {
+module.exports.handler = async function (event, context) {
   const method = (event.httpMethod || 'GET').toUpperCase();
   if (method === 'OPTIONS') return { statusCode: 204, headers: CORS, body: '' };
 
@@ -137,8 +145,10 @@ module.exports.handler = async function (event) {
     body = event.isBase64Encoded ? Buffer.from(event.body, 'base64') : event.body;
   }
 
+  const startedAt = Date.now();
+  let res;
   try {
-    const res = await fetch(TARGET_ORIGIN + path, { method, headers, body, signal: AbortSignal.timeout(28000) });
+    res = await fetch(TARGET_ORIGIN + path, { method, headers, body, signal: AbortSignal.timeout(28000) });
     const buf = Buffer.from(await res.arrayBuffer());
     const contentType = res.headers.get('content-type') || 'application/octet-stream';
     const isText = /json|text|xml/.test(contentType);
@@ -152,6 +162,19 @@ module.exports.handler = async function (event) {
       isBase64Encoded: !isText,
     };
   } catch (e) {
+    // Keep diagnostics server-side. The query may contain signed photo links.
+    const cause = e?.cause;
+    console.error(JSON.stringify({
+      message: 'dashboard_proxy_upstream_failed',
+      requestId: context?.requestId,
+      route: isFeed ? (path.endsWith('/avito.xml') ? 'feed_xml' : 'feed_image') : 'dashboard',
+      stage: res ? 'response_body' : 'fetch',
+      upstreamStatus: res?.status,
+      elapsedMs: Date.now() - startedAt,
+      error: upstreamErrorDetails(e),
+      cause: cause ? upstreamErrorDetails(cause) : undefined,
+      attempts: Array.isArray(cause?.errors) ? cause.errors.slice(0, 4).map(upstreamErrorDetails) : undefined,
+    }));
     return { statusCode: 502, headers: { ...CORS, 'Content-Type': 'application/json' }, body: JSON.stringify({ error: 'upstream_failed', message: String(e && e.message) }) };
   }
 };
