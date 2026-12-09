@@ -33,7 +33,7 @@
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-  html { scroll-behavior: smooth; }
+  html { scroll-behavior: smooth; scroll-padding-top: 64px; scrollbar-gutter: stable; }
 
   body {
     font-family: var(--font-body);
@@ -678,7 +678,9 @@
     flex-direction: column;
     gap: 0;
   }
-  .mobile-menu.open { display: flex; }
+  @media (max-width: 768px) {
+    .mobile-menu.open { display: flex; max-height: calc(100dvh - 64px); overflow-y: auto; }
+  }
   .mobile-menu a {
     text-decoration: none;
     color: var(--text-soft);
@@ -711,7 +713,7 @@
     .hero-photo-mobile { order: 4; margin-bottom: 1.25rem; }
     .hero-btns { order: 5; margin-bottom: 1.25rem; }
     .hero-stats-mobile { order: 6; }
-    .hero { grid-template-columns: 1fr; min-height: auto; padding: 80px var(--page-padding) 40px; gap: 0; }
+    .hero { grid-template-columns: minmax(0, 1fr); min-height: auto; padding: 80px var(--page-padding) 40px; gap: 0; }
     .hero::before { display: none; }
     .hero-photo-mobile { display: block; }
     .hero-visual { display: none; }
@@ -767,7 +769,7 @@
 
   @media (max-width: 400px) {
     .hero h1 { font-size: 1.9rem; }
-    .stats-grid { grid-template-columns: 1fr 1fr; }
+    .stats-grid { grid-template-columns: 1fr; }
     .hero-stats-mobile { grid-template-columns: 1fr 1fr; }
     .sticky-cta-btn { font-size: 0.9rem; padding: 0.9rem 0.75rem; }
   }
@@ -857,7 +859,7 @@
     <li><a href="#services">Курсы</a></li>
     <li><a href="#form" class="nav-cta">Записаться</a></li>
   </ul>
-  <button class="nav-burger" id="burger" aria-label="Меню">
+  <button class="nav-burger" id="burger" aria-label="Меню" aria-controls="mobileMenu" aria-expanded="false">
     <span></span><span></span><span></span>
   </button>
 </nav>
@@ -1114,11 +1116,11 @@
   <div class="form-section fade-in">
     <div class="form-grid">
       <div class="form-group">
-        <label>Имя ученика</label>
+        <label for="student_name">Имя ученика</label>
         <input type="text" id="student_name" placeholder="Имя">
       </div>
       <div class="form-group">
-        <label>Фамилия ученика</label>
+        <label for="student_last">Фамилия ученика</label>
         <input type="text" id="student_last" placeholder="Фамилия">
       </div>
       <div class="form-group">
@@ -1148,19 +1150,19 @@
         </div>
       </div>
       <div class="form-group full">
-        <label>Цель и описание ситуации</label>
+        <label for="goal">Цель и описание ситуации</label>
         <textarea id="goal" placeholder="Расскажите коротко — что не получается, какие цели..."></textarea>
       </div>
       <div class="form-group">
-        <label>Имя и отчество родителя</label>
+        <label for="parent_name">Имя и отчество родителя</label>
         <input type="text" id="parent_name" placeholder="Имя Отчество">
       </div>
       <div class="form-group">
-        <label>Телефон</label>
+        <label for="phone">Телефон</label>
         <input type="tel" id="phone" placeholder="+7 (___) ___-__-__">
       </div>
       <div class="form-group full">
-        <label>Электронная почта</label>
+        <label for="email">Электронная почта</label>
         <input type="email" id="email" placeholder="example@mail.ru">
       </div>
     </div>
@@ -1197,7 +1199,7 @@
 
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
   <button class="lightbox-close" id="lightboxClose" aria-label="Закрыть">&#x2715;</button>
-  <img class="lightbox-img" id="lightboxImg" src="" alt="">
+  <img class="lightbox-img" id="lightboxImg" alt="">
 </div>
 
 <div class="toast" id="toast">
@@ -1270,11 +1272,12 @@
   const mobileMenu = document.getElementById('mobileMenu');
   burger.addEventListener('click', () => {
     burger.classList.toggle('open');
-    mobileMenu.classList.toggle('open');
+    burger.setAttribute('aria-expanded', String(mobileMenu.classList.toggle('open')));
   });
   function closeMenu() {
     burger.classList.remove('open');
     mobileMenu.classList.remove('open');
+    burger.setAttribute('aria-expanded', 'false');
   }
 
   // Fade-in on scroll
@@ -1437,11 +1440,13 @@
   function closeLightbox() {
     lightbox.classList.remove('open');
     document.body.style.overflow = '';
-    lightboxImg.src = '';
+    lightboxImg.removeAttribute('src');
   }
   if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
   if (lightbox) lightbox.addEventListener('click', function(e) { if (e.target === lightbox) closeLightbox(); });
-  document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeLightbox(); });
+  document.addEventListener('keydown', function(e) { if (e.key !== 'Escape') return;
+    if (lightbox.classList.contains('open')) closeLightbox();
+    else if (mobileMenu.classList.contains('open')) { closeMenu(); burger.focus(); } });
 
   document.addEventListener('click', function(e) {
     const item = e.target.closest('.review-photo-item, .diploma-item');
