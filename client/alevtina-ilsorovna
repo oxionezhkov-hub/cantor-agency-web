@@ -590,6 +590,10 @@
   .form-submit button:active { transform: translateY(0); }
   .form-note { font-size: 0.8rem; color: var(--text-muted); text-align: center; margin-top: 1rem; }
 
+  .consent-row { display:flex; align-items:flex-start; gap:12px; margin-top:24px; font:14px/1.6 var(--font-body, Arial, sans-serif); color:var(--text-muted); text-transform:none; letter-spacing:normal; cursor:pointer; }
+  .consent-row input { flex:0 0 20px; width:20px; height:20px; margin-top:2px; accent-color:var(--blue-600); cursor:pointer; }
+  .consent-row a { text-decoration:underline; text-underline-offset:3px; }
+  .consent-row.error { outline:2px solid #E24B4A; outline-offset:8px; border-radius:4px; }
   /* FOOTER */
   footer { background: var(--text); color: rgba(255,255,255,0.7); padding: 3rem var(--page-padding); }
   .footer-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1.5rem; }
@@ -1169,6 +1173,10 @@
         <input type="email" id="email" placeholder="example@mail.ru">
       </div>
     </div>
+    <label class="consent-row" for="dataConsent">
+      <input type="checkbox" id="dataConsent" required aria-describedby="consentText">
+      <span id="consentText">Я даю <a href="/client/alevtina-ilsorovna-consent.html" target="_blank" rel="noopener noreferrer">согласие на обработку персональных данных</a> для рассмотрения заявки и организации занятий. При заполнении анкеты за ребёнка подтверждаю, что являюсь его законным представителем или имею необходимые полномочия.</span>
+    </label>
     <div class="form-submit">
       <button type="button" onclick="submitForm()">
         Записаться на пробный урок
@@ -1176,7 +1184,7 @@
       </button>
     </div>
     <p id="formStatus" role="status" aria-live="polite" style="text-align:center;margin-top:1rem;"></p>
-    <p class="form-note">Нажимая кнопку, вы соглашаетесь на обработку персональных данных</p>
+
     <p class="form-note"><a href="https://t.me/allacpl" target="_blank" rel="noopener noreferrer">Написать в Telegram</a></p>
     </div>
     <div id="applicationSuccess" hidden tabindex="-1" role="status" style="text-align:center;padding:2rem 0;">
@@ -1408,8 +1416,7 @@
 
   document.addEventListener('click', closeAllSelects);
 
-  // Fill with the HTTP URL of Alevtina's own Yandex function before publication.
-  const API_BASE = '';
+  const API_BASE = 'https://functions.yandexcloud.net/d4eqdl6bdcadp3m4o967';
   let submitting = false;
   async function submitForm() {
     if (submitting) return;
@@ -1427,8 +1434,12 @@
         else el.style.borderColor = '';
       }
     });
+    const consent = document.getElementById('dataConsent');
+    consent.closest('.consent-row').classList.toggle('error', !consent.checked);
+    consent.setAttribute('aria-invalid', String(!consent.checked));
+    if (!consent.checked) valid = false;
     if (!valid) {
-      alert('Пожалуйста, заполните все обязательные поля.');
+      alert('Пожалуйста, заполните обязательные поля и подтвердите согласие на обработку персональных данных.');
       return;
     }
     const status = document.getElementById('formStatus');
@@ -1450,6 +1461,7 @@
         'Имя и отчество родителя': document.getElementById('parent_name').value.trim(),
         'Телефон': document.getElementById('phone').value.trim(),
         'Email': document.getElementById('email').value.trim(),
+        'Согласие на обработку персональных данных': 'Да; редакция от 09.12.2026',
       },
     };
     submitting = true;
