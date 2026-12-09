@@ -718,7 +718,8 @@
   .hero h1 { text-wrap: balance; }
   .why-icon { color: var(--blue-600); }
   .stats-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 220px),1fr)); }
-  .quotes { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(16rem, 33%, 25rem); gap: 1rem; overflow-x: auto; padding-bottom: .75rem; scroll-snap-type: x mandatory; }
+  .quotes { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(16rem, 33%, 25rem); gap: 1rem; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; }
+  .quotes::-webkit-scrollbar { display: none; }
   .quote-card { scroll-snap-align: start; }
   #reviews .section-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
   .review-controls { display: flex; gap: .5rem; }
