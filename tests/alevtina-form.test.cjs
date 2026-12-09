@@ -34,3 +34,11 @@ test('email and sheet success survives relay failure',async()=>{
  assert.equal(res.statusCode,200);assert.deepEqual(body.result,{sheet:'sent',email:'sent',telegram:'failed'});
  assert.equal(body.diagnostics.telegram,'relay_http_502');
 });
+
+test('the form embeds the full current consent without a second request', () => {
+  const page = fs.readFileSync(`${__dirname}/../client/alevtina-ilsorovna`, 'utf8');
+  const consent = fs.readFileSync(`${__dirname}/../client/alevtina-ilsorovna-consent.html`, 'utf8');
+  const document = consent.match(/<div id="consentDocument">[\s\S]*?<\/div>/)[0];
+  const dialog = page.match(/<dialog[^>]+id="consentDialog"[\s\S]*?<\/dialog>/)[0];
+  assert.ok(dialog.includes(document));
+});

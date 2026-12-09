@@ -122,11 +122,6 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     margin-bottom: 1.5rem;
-    animation: tag-blink 2s ease-in-out infinite;
-  }
-  @keyframes tag-blink {
-    0%, 100% { color: var(--blue-600); border-color: var(--blue-100); background: var(--blue-50); box-shadow: none; }
-    50% { color: var(--violet); border-color: var(--violet); background: rgba(156,130,194,0.14); box-shadow: 0 0 14px rgba(156,130,194,0.35); }
   }
   .hero h1 {
     font-family: var(--font-display);
@@ -203,29 +198,6 @@
     box-shadow: var(--shadow);
   }
   .hero-photo-mobile img { width: 100%; height: 100%; object-fit: cover; object-position: center 55%; display: block; }
-
-  .stat-badges { position: absolute; display: flex; flex-direction: column; gap: 1rem; }
-  .stat-badges.left { left: -30px; top: 50%; transform: translateY(-50%); }
-  .stat-badges.right { right: -30px; top: 40%; transform: translateY(-50%); }
-  .stat-badge {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 0.7rem 1.1rem;
-    box-shadow: var(--shadow);
-    text-align: center;
-    white-space: nowrap;
-  }
-  .stat-badge strong {
-    display: block;
-    font-family: var(--font-body);
-    font-size: 1.6rem;
-    color: var(--violet);
-    font-weight: 600;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-  .stat-badge span { font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
 
   .hero-stats-mobile { display: none; }
 
@@ -366,107 +338,6 @@
   .service-signup a:hover { background: var(--blue-50); transform: translateY(-2px); }
   .service-card.featured .service-signup a { border-color: rgba(255,255,255,0.7); color: white; }
   .service-card.featured .service-signup a:hover { background: rgba(255,255,255,0.15); }
-
-  /* REVIEWS */
-  .reviews-photos-wrapper { position: relative; margin-bottom: 0; }
-  .reviews-photos-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1.5rem;
-    align-items: start;
-    max-height: 620px;
-    overflow: hidden;
-    transition: max-height 0.5s ease;
-    max-width: 780px;
-    margin: 0 auto;
-  }
-  .reviews-photos-grid.expanded { max-height: 6000px; }
-  .reviews-fade-overlay {
-    position: absolute;
-    bottom: 0; left: 0; right: 0;
-    height: 100px;
-    background: linear-gradient(to bottom, rgba(250,248,252,0) 0%, var(--bg) 85%);
-    pointer-events: none;
-    transition: opacity 0.4s ease;
-    z-index: 2;
-  }
-  .reviews-photos-grid.expanded ~ .reviews-fade-overlay { opacity: 0; pointer-events: none; }
-  .review-col { display: flex; flex-direction: column; gap: 1.25rem; }
-  .review-photo-item {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    box-shadow: var(--shadow);
-    transition: transform 0.2s, box-shadow 0.2s;
-    line-height: 0;
-    min-height: 220px;
-  }
-  .review-photo-item:hover { transform: translateY(-3px); box-shadow: 0 8px 32px rgba(76,91,160,0.16); }
-  .review-photo-item img { width: 100%; height: auto; display: block; }
-  .review-photo-item .photo-fallback {
-    width: 100%; min-height: 140px;
-    display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, var(--blue-50), var(--pink));
-    color: var(--blue-600);
-    font-size: 0.85rem;
-    text-align: center;
-    padding: 1.5rem;
-  }
-  .reviews-cta { text-align: center; margin-top: 0.25rem; }
-  .reviews-cta .btn-outline {
-    border-color: var(--violet);
-    color: var(--violet);
-    background: rgba(255,255,255,0.85);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    font-weight: 500;
-    cursor: pointer;
-    padding: 0.7rem 1.8rem;
-    border-radius: 40px;
-    font-size: 0.95rem;
-    transition: all 0.2s;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    box-shadow: 0 2px 12px rgba(76,91,160,0.12);
-  }
-  .reviews-cta .btn-outline:hover { background: var(--blue-50); transform: translateY(-2px); box-shadow: 0 4px 20px rgba(76,91,160,0.18); }
-  .reviews-cta.hidden { display: none; }
-
-  /* DIPLOMAS */
-  .diplomas-section {
-    background: var(--blue-50);
-    border-radius: 32px;
-    max-width: 960px;
-    margin-left: auto;
-    margin-right: auto;
-    width: 100%;
-  }
-  .diplomas-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.25rem; width: 100%; }
-  .diploma-item {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    overflow: hidden;
-    box-shadow: 0 2px 12px rgba(76,91,160,0.08);
-    transition: transform 0.2s, box-shadow 0.2s;
-    aspect-ratio: 3/2;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .diploma-item:hover { transform: translateY(-3px); box-shadow: 0 8px 24px rgba(76,91,160,0.14); }
-  .diploma-item img { width: 100%; height: 100%; display: block; object-fit: contain; }
-  .diploma-item .photo-fallback {
-    width: 100%; height: 100%;
-    display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, var(--pink), var(--blue-100));
-    color: var(--blue-800);
-    font-size: 0.8rem;
-    text-align: center;
-    padding: 1rem;
-  }
 
   /* FORM */
   .form-section {
@@ -703,8 +574,6 @@
   @media (max-width: 1100px) {
     .hero { gap: 2rem; padding: 96px 4vw 64px; }
     .avatar-frame { width: 300px; height: 360px; }
-    .stat-badges.left { left: -10px; }
-    .stat-badges.right { right: -10px; }
     .stats-grid { grid-template-columns: repeat(2, 1fr); gap: 1.25rem; }
   }
 
@@ -746,12 +615,7 @@
 
     .service-card { flex: 1 1 100%; max-width: none; }
 
-    .reviews-photos-grid { grid-template-columns: repeat(2, 1fr); gap: 0.85rem; max-height: 320px; }
-    .review-col { gap: 0.85rem; }
-    .reviews-fade-overlay { height: 80px; }
-    .reviews-cta { margin-top: 0.15rem; }
 
-    .diplomas-grid { grid-template-columns: repeat(2, 1fr); gap: 0.85rem; }
 
     .form-title em { display: block; }
     .form-section { padding: 2rem 1.25rem; border-radius: 16px; }
@@ -768,12 +632,6 @@
     .hero-photo-mobile { width: min(280px, 72vw) !important; }
   }
 
-  @media (max-width: 480px) {
-    .reviews-photos-grid { grid-template-columns: 1fr; max-height: 380px; }
-    .review-col { gap: 0.85rem; }
-    .reviews-fade-overlay { height: 70px; }
-    .diplomas-grid { grid-template-columns: 1fr; }
-  }
 
   @media (max-width: 400px) {
     .hero h1 { font-size: 1.9rem; }
@@ -798,7 +656,8 @@
     justify-content: center;
     padding: 1.5rem;
   }
-  .lightbox.open { display: flex; }
+  .lightbox[open] { display: flex; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; }
+  body:has(.lightbox[open]) { overflow: hidden; }
   .lightbox-img {
     max-width: min(90vw, 700px);
     max-height: 90vh;
@@ -822,7 +681,6 @@
     line-height: 1;
   }
   .lightbox-close:hover { background: rgba(255,255,255,0.22); }
-  .review-photo-item img, .diploma-item img { cursor: zoom-in; }
 
   /* WHY-US */
   .why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; max-width: 1080px; margin: 0 auto; }
@@ -844,10 +702,6 @@
   .promo-section { background: var(--blue-800); border-radius: 28px; max-width: 960px; margin: 0 auto; padding: 3rem var(--page-padding); color: white; text-align: center; }
   .promo-section h2 { font-family: var(--font-display); font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: 0.5rem; }
   .promo-section p { color: rgba(255,255,255,0.7); font-weight: 300; margin-bottom: 2rem; }
-  .promo-timer { display: flex; justify-content: center; gap: 1rem; margin-bottom: 2rem; flex-wrap: wrap; }
-  .promo-timer-unit { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 14px; padding: 1rem 1.4rem; min-width: 80px; }
-  .promo-timer-unit strong { display: block; font-size: 2rem; font-weight: 600; color: var(--pink); font-variant-numeric: tabular-nums; }
-  .promo-timer-unit span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: rgba(255,255,255,0.6); }
 
   @media (max-width: 768px) {
     .why-grid { grid-template-columns: 1fr; }
@@ -865,6 +719,39 @@
   .consent-body p + p { margin-top: .8rem; }
   .consent-body h2 { margin: 1.4rem 0 .6rem; font: 700 1.25rem/1.3 var(--font-display); color: var(--blue-800); }
   .consent-body a, .consent-row a { color: var(--blue-600); }
+
+  .hero-visual { flex-direction: column; gap: .75rem; min-width: 0; }
+  .hero-membership { color: var(--blue-800); font-size: .9rem; text-align: center; max-width: 28ch; }
+  .hero h1 { text-wrap: balance; }
+  .why-icon { color: var(--blue-600); }
+  .stats-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 220px),1fr)); }
+  .quotes,.diplomas-grid,.student-photos { display: grid; gap: 1rem; max-width: 1080px; margin-inline: auto; }
+  .quotes { grid-template-columns: repeat(auto-fit,minmax(min(100%, 260px),1fr)); }
+  .quote-card,.credential { display: flex; flex-direction: column; gap: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: white; padding: clamp(1.25rem,3vw,2rem); }
+  .quote-card figcaption { color: var(--blue-800); font-weight: 500; }
+  .quote-card blockquote { line-height: 1.65; }
+  .detail-link,.consent-row a,.form-note a,.other-reviews summary { color: var(--blue-600); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+  .detail-link { margin-top: auto; align-self: flex-start; }
+  .other-reviews summary,.form-note a { width: fit-content; margin: 1rem auto; border: 1px solid var(--blue-100); background: var(--blue-50); padding: .5rem 1.1rem; border-radius: 2rem; cursor: pointer; text-decoration: none; }
+  .form-note a { display: inline-flex; margin: 0; font-size: .92rem; }
+  .student-photos { grid-template-columns: repeat(2,minmax(0,1fr)); max-width: 520px; margin-top: 1rem; }
+  .student-photos img { width: 100%; border-radius: var(--radius); }
+  .diplomas-section { background: var(--blue-50); }
+  .diplomas-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+  .credential { padding: 1rem; text-decoration: none; color: var(--blue-800); font-weight: 500; cursor: zoom-in; }
+  .credential img { width: 100%; height: 180px; object-fit: contain; }
+  .credential span { padding-top: .75rem; border-top: 1px solid var(--border); }
+  @media (min-width:769px) {
+    .hero { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: clamp(1rem,4vw,4rem); padding-block: 84px 30px; }
+    .hero h1 { font-size: clamp(2rem,min(4vw,6.4vh),3.6rem); margin-bottom: 1rem; }
+    .hero-desc { max-width: 54ch; margin-bottom: 1.2rem; }
+    .avatar-frame { height: min(52vh,440px); width: auto; max-width: 100%; aspect-ratio: 4/5; }
+    .about-photo-wrap { position: sticky; top: 84px; align-self: start; max-height: calc(100dvh - 110px); }
+  }
+  @media (max-width:768px) {
+    .hero-btns { order: 4; }
+    .hero-photo-mobile { order: 5; }
+  }
 </style>
 </head>
 <body>
@@ -893,10 +780,10 @@
 <section class="hero" id="home">
   <div class="hero-content">
     <span class="hero-tag">Репетитор · Онлайн по всей России и за рубежом</span>
-    <h1>Научу верить в себя и <br><em>достигать таких высот, что учёба становится поводом для гордости!</em></h1>
-    <p class="hero-desc">Скорочтение, ментальная арифметика, мнемотехника и русский язык для учеников 5–14 лет. Подготовила более 1300 учеников, преподаю онлайн, в том числе для учащихся билингвальной гимназии в Братиславе.</p>
+    <h1>Научу верить в себя и <em>достигать таких высот, что учёба становится поводом для гордости!</em></h1>
+    <p class="hero-desc">Скорочтение, ментальная арифметика, мнемотехника и русский язык для учеников 5–14 лет.</p>
     <div class="hero-photo-mobile">
-      <img id="hero-tutor-photo-mobile" src="images/alevtina-ilsorovna/tutor/hero2.jpg" alt="Алевтина Ильсоровна — репетитор">
+      <img id="hero-tutor-photo-mobile" src="images/alevtina-ilsorovna/tutor/portrait-scarf.jpg" alt="Алевтина Ильсоровна — репетитор">
     </div>
     <div class="hero-btns">
       <a href="#form" class="btn-primary">Записаться на бесплатный урок</a>
@@ -910,17 +797,10 @@
     </div>
   </div>
   <div class="hero-visual">
-    <div class="stat-badges left">
-      <div class="stat-badge"><strong>1300+</strong><span>учеников</span></div>
-      <div class="stat-badge"><strong>30+</strong><span>лет в педагогике</span></div>
-    </div>
     <div class="avatar-frame">
-      <img id="hero-tutor-photo" class="avatar-photo" src="images/alevtina-ilsorovna/tutor/hero2.jpg" alt="Алевтина Ильсоровна — репетитор">
+      <img id="hero-tutor-photo" class="avatar-photo" src="images/alevtina-ilsorovna/tutor/portrait-scarf.jpg" alt="Алевтина Ильсоровна — репетитор">
     </div>
-    <div class="stat-badges right">
-      <div class="stat-badge" style="max-width: 150px; white-space: normal;"><span style="font-size: 0.78rem; color: var(--blue-800); font-weight: 500;">Член сообщества профессиональных репетиторов</span></div>
-      <div class="stat-badge"><strong>5–14</strong><span>лет ученикам</span></div>
-    </div>
+    <p class="hero-membership">Член сообщества профессиональных репетиторов</p>
   </div>
 </section>
 
@@ -928,7 +808,7 @@
 <section id="about">
   <div class="about-grid fade-in">
     <div class="about-photo-wrap">
-      <img id="about-tutor-photo" src="images/alevtina-ilsorovna/tutor/about3.png" alt="Алевтина Ильсоровна на занятии">
+      <img id="about-tutor-photo" src="images/alevtina-ilsorovna/tutor/portrait-window.jpg" alt="Алевтина Ильсоровна на занятии">
     </div>
     <div class="about-text">
       <h2 class="section-title">Подружим ребёнка<br><em>с русским языком навсегда</em></h2>
@@ -970,10 +850,6 @@
       <div class="stat-label">лет педагогического и репетиторского опыта</div>
     </div>
     <div class="stat-card">
-      <span class="stat-num" style="font-size: 1.15rem;">Член сообщества</span>
-      <div class="stat-label">профессиональных репетиторов</div>
-    </div>
-    <div class="stat-card">
       <span class="stat-num">20</span>
       <div class="stat-label">минут — столько теперь занимает домашнее задание</div>
     </div>
@@ -987,37 +863,78 @@
     <p class="section-sub">Реальные отзывы — скриншоты переписок и оценок</p>
   </div>
 
-  <div class="reviews-photos-wrapper fade-in">
-    <div class="reviews-photos-grid" id="reviewsPhotoGrid">
-      <div class="review-col">
-        <div class="review-photo-item" data-review="1" data-ext="png"></div>
-        <div class="review-photo-item" data-review="3" data-ext="png"></div>
-        <div class="review-photo-item" data-review="5" data-ext="png"></div>
-        <div class="review-photo-item" data-review="7" data-ext="png"></div>
-        <div class="review-photo-item" data-review="9" data-ext="png"></div>
-        <div class="review-photo-item" data-review="11" data-ext="png"></div>
-        <div class="review-photo-item" data-review="13" data-ext="png"></div>
-        <div class="review-photo-item" data-review="15" data-ext="jpg"></div>
-      </div>
-      <div class="review-col">
-        <div class="review-photo-item" data-review="2" data-ext="png"></div>
-        <div class="review-photo-item" data-review="4" data-ext="png"></div>
-        <div class="review-photo-item" data-review="6" data-ext="png"></div>
-        <div class="review-photo-item" data-review="8" data-ext="png"></div>
-        <div class="review-photo-item" data-review="10" data-ext="png"></div>
-        <div class="review-photo-item" data-review="12" data-ext="png"></div>
-        <div class="review-photo-item" data-review="14" data-ext="jpg"></div>
-      </div>
-    </div>
-    <div class="reviews-fade-overlay"></div>
+  <div class="quotes">
+    <figure class="quote-card">
+      <figcaption>Анна</figcaption>
+      <blockquote>За месяц занятий есть явный прогресс, а самое главное - ребенок занимается с удовольствием!</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-3.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Екатерина</figcaption>
+      <blockquote>Скорость чтения увеличилась в 2 раза за 2 месяца.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-5.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Светлана</figcaption>
+      <blockquote>Мнемотехника отлично прокачала память и скорость мышления.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-4.png">Посмотреть полный отзыв</a>
+    </figure>
   </div>
+  <details class="other-reviews"><summary>Смотреть все отзывы</summary><div class="quotes">
+    <figure class="quote-card">
+      <figcaption>Анжела</figcaption>
+      <blockquote>Хочу выразить слова благодарности грамотному и тактичному педагогу Алевтине Ильсоровне !!!</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-1.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Полина</figcaption>
+      <blockquote>Сын буквально на глазах меняется: считает быстро, соображает шустрее, и это заметно не только на уроках, но и дома.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-2.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Валерия</figcaption>
+      <blockquote>У нас была проблема в низкой скорости чтения, из-за чего рождалась неуверенность в себе.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-6.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Юлия</figcaption>
+      <blockquote>Начали один курс скорочтения, потом еще стали с удовольствием заниматься ментальной арифметикой.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-7.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Ирина</figcaption>
+      <blockquote>Умеет найти подход к ребенку</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-8.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Екатерина</figcaption>
+      <blockquote>Отличный педагог, ребенок занимается с удовольствием</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-9.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Ксения</figcaption>
+      <blockquote>Занятия проходят в абсолютно доброжелательной атмосфере, ребенок чувствует поддержку и внимательность преподавателя.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-10.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+      <figcaption>Юлия</figcaption>
+      <blockquote>Использует интересную методику, различные тренажеры, таблицы для чтения.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-11.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
 
-  <div class="reviews-cta fade-in" id="reviewsCtaWrapper">
-    <button class="btn-outline" id="reviewsToggleBtn">
-      Смотреть все отзывы
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-    </button>
-  </div>
+      <blockquote>Я желаю вам успехов и радости от каждого нового достижения учеников.</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-12.png">Посмотреть полный отзыв</a>
+    </figure>
+    <figure class="quote-card">
+
+      <blockquote>Им очень нравятся занятия!))</blockquote>
+      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-13.png">Посмотреть полный отзыв</a>
+    </figure>
+  </div><div class="student-photos">
+    <a data-gallery href="images/alevtina-ilsorovna/reviews/review-14.jpg"><img src="images/alevtina-ilsorovna/reviews/review-14.jpg" alt="Ученик с сертификатом" loading="lazy"></a>
+    <a data-gallery href="images/alevtina-ilsorovna/reviews/review-15.jpg"><img src="images/alevtina-ilsorovna/reviews/review-15.jpg" alt="Ученик с сертификатом" loading="lazy"></a>
+  </div></details>
 </section>
 
 <!-- DIPLOMAS -->
@@ -1027,10 +944,10 @@
     <p class="section-sub">ДГПИ (учитель русского языка и литературы), сертификаты IAMA по ментальной арифметике и скорочтению, мнемотехника, курсы Schoolsmart</p>
   </div>
   <div class="diplomas-grid fade-in" id="diplomasGrid">
-    <div class="diploma-item" data-diploma="2"></div>
-    <div class="diploma-item" data-diploma="3"></div>
-    <div class="diploma-item" data-diploma="4"></div>
-    <div class="diploma-item" data-diploma="5"></div>
+    <a class="credential" data-gallery href="images/alevtina-ilsorovna/diplomas/diploma-2.jpg"><img loading="lazy" src="images/alevtina-ilsorovna/diplomas/diploma-2.jpg" alt="Благодарность за подготовку учеников по ментальной арифметике"><span>Благодарность за подготовку учеников по ментальной арифметике</span></a>
+    <a class="credential" data-gallery href="images/alevtina-ilsorovna/diplomas/diploma-3.jpg"><img loading="lazy" src="images/alevtina-ilsorovna/diplomas/diploma-3.jpg" alt="Благодарность за подготовку финалистов олимпиады по памяти"><span>Благодарность за подготовку финалистов олимпиады по памяти</span></a>
+    <a class="credential" data-gallery href="images/alevtina-ilsorovna/diplomas/diploma-4.jpg"><img loading="lazy" src="images/alevtina-ilsorovna/diplomas/diploma-4.jpg" alt="Диплом победителя"><span>Диплом олимпиады «Педагогический успех»</span></a>
+    <a class="credential" data-gallery href="images/alevtina-ilsorovna/diplomas/diploma-5.jpg"><img loading="lazy" src="images/alevtina-ilsorovna/diplomas/diploma-5.jpg" alt="Сообщество профессиональных репетиторов Smart"><span>Сообщество профессиональных репетиторов Smart</span></a>
   </div>
 </section>
 
@@ -1081,17 +998,17 @@
   </div>
   <div class="why-grid fade-in">
     <div class="why-card">
-      <div class="why-icon">🏆</div>
+      <div class="why-icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H3v2a4 4 0 0 0 5 4m9-6h4v2a4 4 0 0 1-5 4M12 13v5m-4 3h8m-6-3h4"/></svg></div>
       <h3>Опытный преподаватель</h3>
       <p>Уже привела к успеху более 1300 учеников по всей России и за рубежом.</p>
     </div>
     <div class="why-card">
-      <div class="why-icon">🎯</div>
+      <div class="why-icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="13" r="8"/><circle cx="11" cy="13" r="4"/><path d="m11 13 9-9m-4 0h4v4"/></svg></div>
       <h3>Точки роста — сразу</h3>
       <p>Оценка сильных сторон и точек роста ребёнка уже на первом пробном уроке.</p>
     </div>
     <div class="why-card">
-      <div class="why-icon">💻</div>
+      <div class="why-icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M3 20h18m-12-9 2 2 4-5"/></svg></div>
       <h3>Бесплатные тренажёры</h3>
       <p>Онлайн-тренажёры для закрепления навыков между занятиями — в подарок.</p>
     </div>
@@ -1117,11 +1034,6 @@
   <div class="promo-section fade-in">
     <h2>Запишись сейчас и учись со скидкой</h2>
     <p>Акция действует ограниченное время — успейте записаться на пробный урок</p>
-    <div class="promo-timer" id="promoTimer">
-      <div class="promo-timer-unit"><strong id="promoHours">00</strong><span>часов</span></div>
-      <div class="promo-timer-unit"><strong id="promoMinutes">00</strong><span>минут</span></div>
-      <div class="promo-timer-unit"><strong id="promoSeconds">00</strong><span>секунд</span></div>
-    </div>
     <a href="#form" class="btn-primary">Записаться со скидкой</a>
   </div>
 </section>
@@ -1233,13 +1145,28 @@
     <h2 id="consentTitle">Согласие на обработку персональных данных</h2>
     <button class="consent-close" type="button" aria-label="Закрыть" autofocus>×</button>
   </div>
-  <div class="consent-body" tabindex="0"><p role="status">Загрузка…</p></div>
+  <div class="consent-body" tabindex="0"><div id="consentDocument">
+<p class="date">Редакция от 9 декабря 2026 года</p>
+<p>Подтверждая отдельным флажком это согласие и отправляя анкету на сайте <a href="/client/alevtina-ilsorovna">cantor.agency/client/alevtina-ilsorovna</a>, я добровольно даю согласие репетитору Алевтине Ильсоровне на обработку указанных мной персональных данных в целях, перечисленных ниже.</p>
+<h2>Какие данные и для чего используются</h2>
+<p>Согласие распространяется на имя и фамилию ученика, класс, выбранный курс, описание учебной ситуации и целей, имя и отчество родителя, телефон и адрес электронной почты, если он указан. Также передаётся отметка о предоставлении согласия.</p>
+<p>Цели обработки — рассмотрение заявки, обратная связь, согласование бесплатного пробного урока, обсуждение учебных задач, условий и расписания занятий. Это согласие не распространяется на рекламные рассылки или публикацию данных и изображений ребёнка.</p>
+<p>Если анкета заполняется за несовершеннолетнего, я подтверждаю, что являюсь его законным представителем или имею необходимые полномочия. В свободных полях не следует указывать паспортные данные, сведения о здоровье и другую информацию, не требующуюся для организации занятий.</p>
+<h2>Действия с данными и технические сервисы</h2>
+<p>Разрешённые действия включают сбор, запись, систематизацию, хранение, уточнение, использование для связи по заявке, передачу уполномоченным исполнителям для её обработки, блокирование, удаление и уничтожение данных. Обработка может выполняться с использованием средств автоматизации или без них.</p>
+<p>Для приёма, доставки и хранения заявки используются Yandex Cloud, Cloudflare, а при подключении соответствующих каналов — Resend, Google Таблицы и Telegram. Доступ к заявкам предназначен репетитору и лицам, которым поручена их обработка. Продажа или открытая публикация данных этим согласием не разрешается.</p>
+<p>Использование иностранных сервисов может предполагать трансграничную передачу. Её осуществление требует соблюдения применимых требований законодательства Российской Федерации; настоящее согласие не заменяет обязательных процедур, которые должен выполнить оператор.</p>
+<h2>Срок действия и отзыв</h2>
+<p>Согласие действует до достижения целей обработки или его отзыва. Если занятия не начались, сведения по заявке подлежат удалению не позднее 90 дней после завершения её рассмотрения, если нет иного законного основания для хранения. При заключении договора сроки обработки и хранения определяются также договором и требованиями законодательства.</p>
+<p>Для отзыва согласия, уточнения или удаления данных, а также запроса информации об их обработке можно обратиться к Алевтине Ильсоровне через <a href="https://t.me/allacpl" target="_blank" rel="noopener noreferrer">Telegram @allacpl</a>, указанный на сайте. В обращении укажите, к какой заявке оно относится. Для защиты данных может потребоваться подтверждение полномочий заявителя.</p>
+<p>Обращения рассматриваются в предусмотренные законом сроки. Отзыв не отменяет законность ранее выполненной обработки и не исключает обработку на иных законных основаниях. Права субъекта персональных данных могут быть защищены обращением в Роскомнадзор или в суд.</p>
+</div></div>
 </dialog>
 
-<div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+<dialog class="lightbox" id="lightbox" aria-label="Просмотр изображения">
   <button class="lightbox-close" id="lightboxClose" aria-label="Закрыть">&#x2715;</button>
   <img class="lightbox-img" id="lightboxImg" alt="">
-</div>
+</dialog>
 
 <div class="toast" id="toast">
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
@@ -1249,8 +1176,8 @@
 <script>
   // Photos: drop files into the folders below with these exact names to replace placeholders.
   (function loadMedia() {
-    const heroPhoto = 'images/alevtina-ilsorovna/tutor/hero2.jpg';
-    const aboutPhoto = 'images/alevtina-ilsorovna/tutor/about3.png';
+    const heroPhoto = 'images/alevtina-ilsorovna/tutor/portrait-scarf.jpg';
+    const aboutPhoto = 'images/alevtina-ilsorovna/tutor/portrait-window.jpg';
 
     function setImageWithFallback(img, url, initials, loading) {
       if (!img) return;
@@ -1270,70 +1197,15 @@
     setImageWithFallback(document.getElementById('hero-tutor-photo-mobile'), heroPhoto, 'АИ', 'eager');
     setImageWithFallback(document.getElementById('about-tutor-photo'), aboutPhoto, 'АИ', 'lazy');
 
-    document.querySelectorAll('.review-photo-item[data-review]').forEach(el => {
-      const n = el.dataset.review;
-      const ext = el.dataset.ext || 'jpg';
-      const img = document.createElement('img');
-      img.loading = 'lazy';
-      img.alt = 'Отзыв родителя';
-      img.onerror = () => {
-        if (img.dataset.fallbackApplied) return;
-        img.dataset.fallbackApplied = '1';
-        const fallback = document.createElement('div');
-        fallback.className = 'photo-fallback';
-        fallback.textContent = 'Отзыв ' + n;
-        img.replaceWith(fallback);
-      };
-      img.src = 'images/alevtina-ilsorovna/reviews/review-' + n + '.' + ext;
-      el.appendChild(img);
-    });
-
-    document.querySelectorAll('.diploma-item[data-diploma]').forEach(el => {
-      const n = el.dataset.diploma;
-      const img = document.createElement('img');
-      img.loading = 'lazy';
-      img.alt = 'Диплом или сертификат';
-      img.onerror = () => {
-        if (img.dataset.fallbackApplied) return;
-        img.dataset.fallbackApplied = '1';
-        const fallback = document.createElement('div');
-        fallback.className = 'photo-fallback';
-        fallback.textContent = 'Диплом ' + n;
-        img.replaceWith(fallback);
-      };
-      img.src = 'images/alevtina-ilsorovna/diplomas/diploma-' + n + '.jpg';
-      el.appendChild(img);
-    });
   })();
 
   const consentDialog = document.getElementById('consentDialog');
   const consentLink = document.getElementById('consentLink');
   const consentBody = consentDialog.querySelector('.consent-body');
-  let consentLoading = false;
-  consentLink.addEventListener('click', async event => {
-    if (!consentDialog.showModal || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  consentLink.addEventListener('click', event => {
     event.preventDefault();
     consentDialog.showModal();
     consentBody.scrollTop = 0;
-    if (consentLoading || consentBody.querySelector('#consentDocument')) return;
-    consentLoading = true;
-    try {
-      const response = await fetch(consentLink.href);
-      if (!response.ok) throw new Error('Consent document unavailable');
-      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const content = page.getElementById('consentDocument');
-      if (!content) throw new Error('Consent document missing');
-      consentBody.replaceChildren(content);
-    } catch {
-      const fallback = document.createElement('a');
-      fallback.href = consentLink.href;
-      fallback.target = '_blank';
-      fallback.rel = 'noopener';
-      fallback.textContent = 'Открыть полный текст согласия в новой вкладке';
-      consentBody.replaceChildren(fallback);
-    } finally {
-      consentLoading = false;
-    }
   });
   consentDialog.querySelector('.consent-close').addEventListener('click', () => consentDialog.close());
 
@@ -1546,86 +1418,22 @@
     }
   }
 
-  // Lightbox
-  const lightbox = document.getElementById('lightbox');
-  const lightboxImg = document.getElementById('lightboxImg');
-  const lightboxClose = document.getElementById('lightboxClose');
-
-  function openLightbox(src, alt) {
-    lightboxImg.src = src;
-    lightboxImg.alt = alt || '';
-    lightbox.classList.add('open');
-    document.body.style.overflow = 'hidden';
-  }
-  function closeLightbox() {
-    lightbox.classList.remove('open');
-    document.body.style.overflow = '';
-    lightboxImg.removeAttribute('src');
-  }
-  if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
-  if (lightbox) lightbox.addEventListener('click', function(e) { if (e.target === lightbox) closeLightbox(); });
-  document.addEventListener('keydown', function(e) { if (e.key !== 'Escape') return;
-    if (lightbox.classList.contains('open')) closeLightbox();
-    else if (mobileMenu.classList.contains('open')) { closeMenu(); burger.focus(); } });
-
-  document.addEventListener('click', function(e) {
-    const item = e.target.closest('.review-photo-item, .diploma-item');
-    if (!item) return;
-    const img = item.querySelector('img');
-    if (img) openLightbox(img.src, img.alt);
-  });
-
-  // Promo countdown timer (resets every 24h, stored per browser)
-  (function promoTimer() {
-    const hoursEl = document.getElementById('promoHours');
-    const minutesEl = document.getElementById('promoMinutes');
-    const secondsEl = document.getElementById('promoSeconds');
-    if (!hoursEl || !minutesEl || !secondsEl) return;
-
-    const STORAGE_KEY = 'promoDeadline';
-    let deadline = parseInt(localStorage.getItem(STORAGE_KEY), 10);
-    if (!deadline || deadline < Date.now()) {
-      deadline = Date.now() + 24 * 60 * 60 * 1000;
-      localStorage.setItem(STORAGE_KEY, deadline);
-    }
-
-    function pad(n) { return String(n).padStart(2, '0'); }
-
-    function tick() {
-      let diff = deadline - Date.now();
-      if (diff <= 0) {
-        deadline = Date.now() + 24 * 60 * 60 * 1000;
-        localStorage.setItem(STORAGE_KEY, deadline);
-        diff = deadline - Date.now();
-      }
-      const h = Math.floor(diff / 3600000);
-      const m = Math.floor((diff % 3600000) / 60000);
-      const s = Math.floor((diff % 60000) / 1000);
-      hoursEl.textContent = pad(h);
-      minutesEl.textContent = pad(m);
-      secondsEl.textContent = pad(s);
-    }
-    tick();
-    setInterval(tick, 1000);
-  })();
-
-  // Toggle reviews
-  const toggleBtn = document.getElementById('reviewsToggleBtn');
-  const photoGrid = document.getElementById('reviewsPhotoGrid');
-  const ctaWrapper = document.getElementById('reviewsCtaWrapper');
-  let expanded = false;
-
-  if (toggleBtn && photoGrid && ctaWrapper) {
-    toggleBtn.addEventListener('click', function() {
-      expanded = !expanded;
-      photoGrid.classList.toggle('expanded', expanded);
-      if (expanded) {
-        ctaWrapper.classList.add('hidden');
-      } else {
-        ctaWrapper.classList.remove('hidden');
-      }
+  const gallery = document.getElementById('lightbox');
+  const galleryImage = document.getElementById('lightboxImg');
+  document.querySelectorAll('[data-gallery]').forEach(link => {
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      galleryImage.src = link.href;
+      galleryImage.alt = link.querySelector('img')?.alt || link.textContent.trim();
+      gallery.showModal();
     });
-  }
+  });
+  document.getElementById('lightboxClose').addEventListener('click', () => gallery.close());
+  gallery.addEventListener('click', event => { if (event.target === gallery) gallery.close(); });
+  gallery.addEventListener('close', () => galleryImage.removeAttribute('src'));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && mobileMenu.classList.contains('open')) { closeMenu(); burger.focus(); }
+  });
 </script>
 </body>
 </html>
