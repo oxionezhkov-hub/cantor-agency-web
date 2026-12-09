@@ -305,7 +305,7 @@
     color: var(--blue-600);
     font-size: 0.75rem;
     padding: 0.2rem 0.7rem;
-    border-radius: 40px;
+    border-radius: var(--radius);
     margin-bottom: 1rem;
     font-weight: 500;
   }
@@ -327,7 +327,7 @@
     justify-content: center;
     width: 100%;
     padding: 0.7rem 1.4rem;
-    border-radius: 40px;
+    border-radius: var(--radius);
     border: 1.5px solid var(--violet);
     color: var(--violet);
     text-decoration: none;
@@ -629,7 +629,7 @@
 
     section.diplomas-section { border-radius: 16px; max-width: none; margin-left: 1vw; margin-right: 1vw; width: auto; }
 
-    .hero-photo-mobile { width: min(280px, 72vw) !important; }
+    .hero-photo-mobile { width: 100%; }
   }
 
 
@@ -698,15 +698,9 @@
   .referral-badge strong { display: block; font-family: var(--font-body); font-size: 2.2rem; font-weight: 600; }
   .referral-badge span { font-size: 0.85rem; color: rgba(255,255,255,0.85); }
 
-  /* PROMO / TIMER */
-  .promo-section { background: var(--blue-800); border-radius: 28px; max-width: 960px; margin: 0 auto; padding: 3rem var(--page-padding); color: white; text-align: center; }
-  .promo-section h2 { font-family: var(--font-display); font-size: clamp(1.6rem, 3vw, 2.2rem); margin-bottom: 0.5rem; }
-  .promo-section p { color: rgba(255,255,255,0.7); font-weight: 300; margin-bottom: 2rem; }
-
   @media (max-width: 768px) {
     .why-grid { grid-template-columns: 1fr; }
-    .referral-section, .promo-section { border-radius: 18px; padding: 2.25rem 1.5rem; }
-    .referral-section { flex-direction: column; text-align: center; }
+    .referral-section { flex-direction: column; text-align: center; border-radius: 18px; padding: 2.25rem 1.5rem; }
   }
   .consent-dialog { margin: auto; width: min(42rem, calc(100% - 2rem)); max-height: 86dvh; overflow: hidden; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
   .consent-dialog[open] { display: flex; flex-direction: column; }
@@ -721,23 +715,29 @@
   .consent-body a, .consent-row a { color: var(--blue-600); }
 
   .hero-visual { flex-direction: column; gap: .75rem; min-width: 0; }
-  .hero-membership { color: var(--blue-800); font-size: .9rem; text-align: center; max-width: 28ch; }
   .hero h1 { text-wrap: balance; }
   .why-icon { color: var(--blue-600); }
   .stats-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 220px),1fr)); }
-  .quotes,.diplomas-grid,.student-photos { display: grid; gap: 1rem; max-width: 1080px; margin-inline: auto; }
-  .quotes { grid-template-columns: repeat(auto-fit,minmax(min(100%, 260px),1fr)); }
+  .quotes { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(16rem, 33%, 25rem); gap: 1rem; overflow-x: auto; padding-bottom: .75rem; scroll-snap-type: x mandatory; }
+  .quote-card { scroll-snap-align: start; }
+  #reviews .section-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+  .review-controls { display: flex; gap: .5rem; }
+  .review-controls button { width: 44px; height: 44px; border: 1px solid var(--blue-100); border-radius: 50%; background: white; color: var(--blue-800); font-size: 1.3rem; cursor: pointer; }
+  .review-controls button:disabled { opacity: .4; cursor: default; }
+  #diplomas .section-header, #why-us .section-header { max-width: 1080px; margin-inline: auto; }
+  #referral { grid-column: 1 / -1; width: 100%; max-width: none; }
+  #form { background: var(--blue-50); }
+  #form input[aria-invalid="true"], .select-trigger[aria-invalid="true"] { border-color: #b13645; }
+  .success-contacts { display: flex; gap: .75rem; justify-content: center; flex-wrap: wrap; }
   .quote-card,.credential { display: flex; flex-direction: column; gap: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: white; padding: clamp(1.25rem,3vw,2rem); }
   .quote-card figcaption { color: var(--blue-800); font-weight: 500; }
   .quote-card blockquote { line-height: 1.65; }
-  .detail-link,.consent-row a,.form-note a,.other-reviews summary { color: var(--blue-600); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+  .detail-link,.consent-row a,.form-note a { color: var(--blue-600); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; }
   .detail-link { margin-top: auto; align-self: flex-start; }
-  .other-reviews summary,.form-note a { width: fit-content; margin: 1rem auto; border: 1px solid var(--blue-100); background: var(--blue-50); padding: .5rem 1.1rem; border-radius: 2rem; cursor: pointer; text-decoration: none; }
+  .form-note a { width: fit-content; margin: 1rem auto; border: 1px solid var(--blue-100); background: var(--blue-50); padding: .5rem 1.1rem; border-radius: 2rem; cursor: pointer; text-decoration: none; }
   .form-note a { display: inline-flex; margin: 0; font-size: .92rem; }
-  .student-photos { grid-template-columns: repeat(2,minmax(0,1fr)); max-width: 520px; margin-top: 1rem; }
-  .student-photos img { width: 100%; border-radius: var(--radius); }
   .diplomas-section { background: var(--blue-50); }
-  .diplomas-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+  .diplomas-grid { display: grid; gap: 1rem; max-width: 1080px; margin-inline: auto; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); }
   .credential { padding: 1rem; text-decoration: none; color: var(--blue-800); font-weight: 500; cursor: zoom-in; }
   .credential img { width: 100%; height: 180px; object-fit: contain; }
   .credential span { padding-top: .75rem; border-top: 1px solid var(--border); }
@@ -745,13 +745,10 @@
     .hero { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: clamp(1rem,4vw,4rem); padding-block: 84px 30px; }
     .hero h1 { font-size: clamp(2rem,min(4vw,6.4vh),3.6rem); margin-bottom: 1rem; }
     .hero-desc { max-width: 54ch; margin-bottom: 1.2rem; }
-    .avatar-frame { height: min(52vh,440px); width: auto; max-width: 100%; aspect-ratio: 4/5; }
+    .avatar-frame { height: min(68vh,580px); width: auto; max-width: 100%; aspect-ratio: 4/5; }
     .about-photo-wrap { position: sticky; top: 84px; align-self: start; max-height: calc(100dvh - 110px); }
   }
-  @media (max-width:768px) {
-    .hero-btns { order: 4; }
-    .hero-photo-mobile { order: 5; }
-  }
+
 </style>
 </head>
 <body>
@@ -800,7 +797,6 @@
     <div class="avatar-frame">
       <img id="hero-tutor-photo" class="avatar-photo" src="images/alevtina-ilsorovna/tutor/portrait-scarf.jpg" alt="Алевтина Ильсоровна — репетитор">
     </div>
-    <p class="hero-membership">Член сообщества профессиональных репетиторов</p>
   </div>
 </section>
 
@@ -859,11 +855,14 @@
 <!-- REVIEWS -->
 <section id="reviews">
   <div class="section-header fade-in">
-    <h2 class="section-title">Что говорят <em>родители и ученики</em></h2>
-    <p class="section-sub">Реальные отзывы — скриншоты переписок и оценок</p>
+    <div><h2 class="section-title">Что говорят <em>родители и ученики</em></h2>
+      <p class="section-sub">Реальные отзывы — скриншоты переписок и оценок</p></div>
+    <div class="review-controls">
+      <button type="button" aria-label="Предыдущий отзыв" aria-controls="reviewTrack" id="reviewPrev" disabled>←</button>
+      <button type="button" aria-label="Следующий отзыв" aria-controls="reviewTrack" id="reviewNext">→</button>
+    </div>
   </div>
-
-  <div class="quotes">
+  <div class="quotes" id="reviewTrack" tabindex="0" role="region" aria-label="Отзывы">
     <figure class="quote-card">
       <figcaption>Анна</figcaption>
       <blockquote>За месяц занятий есть явный прогресс, а самое главное - ребенок занимается с удовольствием!</blockquote>
@@ -879,8 +878,6 @@
       <blockquote>Мнемотехника отлично прокачала память и скорость мышления.</blockquote>
       <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-4.png">Посмотреть полный отзыв</a>
     </figure>
-  </div>
-  <details class="other-reviews"><summary>Смотреть все отзывы</summary><div class="quotes">
     <figure class="quote-card">
       <figcaption>Анжела</figcaption>
       <blockquote>Хочу выразить слова благодарности грамотному и тактичному педагогу Алевтине Ильсоровне !!!</blockquote>
@@ -921,20 +918,7 @@
       <blockquote>Использует интересную методику, различные тренажеры, таблицы для чтения.</blockquote>
       <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-11.png">Посмотреть полный отзыв</a>
     </figure>
-    <figure class="quote-card">
-
-      <blockquote>Я желаю вам успехов и радости от каждого нового достижения учеников.</blockquote>
-      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-12.png">Посмотреть полный отзыв</a>
-    </figure>
-    <figure class="quote-card">
-
-      <blockquote>Им очень нравятся занятия!))</blockquote>
-      <a class="detail-link" data-gallery href="images/alevtina-ilsorovna/reviews/review-13.png">Посмотреть полный отзыв</a>
-    </figure>
-  </div><div class="student-photos">
-    <a data-gallery href="images/alevtina-ilsorovna/reviews/review-14.jpg"><img src="images/alevtina-ilsorovna/reviews/review-14.jpg" alt="Ученик с сертификатом" loading="lazy"></a>
-    <a data-gallery href="images/alevtina-ilsorovna/reviews/review-15.jpg"><img src="images/alevtina-ilsorovna/reviews/review-15.jpg" alt="Ученик с сертификатом" loading="lazy"></a>
-  </div></details>
+  </div>
 </section>
 
 <!-- DIPLOMAS -->
@@ -1012,29 +996,16 @@
       <h3>Бесплатные тренажёры</h3>
       <p>Онлайн-тренажёры для закрепления навыков между занятиями — в подарок.</p>
     </div>
-  </div>
-</section>
-
-<!-- REFERRAL -->
-<section id="referral">
-  <div class="referral-section fade-in">
-    <div class="referral-text">
-      <h2>Приведи друга — получи бонус</h2>
-      <p>Порекомендуйте занятия знакомым, и как только их ребёнок начнёт учиться — вы получите бонус на счёт.</p>
+    <div class="referral-section" id="referral">
+      <div class="referral-text">
+        <h2>Приведи друга — получи бонус</h2>
+        <p>Порекомендуйте занятия знакомым, и как только их ребёнок начнёт учиться — вы получите бонус на счёт.</p>
+      </div>
+      <div class="referral-badge">
+        <strong>+5000 ₽</strong>
+        <span>за приведённого друга</span>
+      </div>
     </div>
-    <div class="referral-badge">
-      <strong>+5000 ₽</strong>
-      <span>за приведённого друга</span>
-    </div>
-  </div>
-</section>
-
-<!-- PROMO -->
-<section id="promo">
-  <div class="promo-section fade-in">
-    <h2>Запишись сейчас и учись со скидкой</h2>
-    <p>Акция действует ограниченное время — успейте записаться на пробный урок</p>
-    <a href="#form" class="btn-primary">Записаться со скидкой</a>
   </div>
 </section>
 
@@ -1110,11 +1081,14 @@
     </div>
     <p id="formStatus" role="status" aria-live="polite" style="text-align:center;margin-top:1rem;"></p>
 
-    <p class="form-note"><a href="https://t.me/allacpl" target="_blank" rel="noopener noreferrer">Написать в Telegram</a></p>
     </div>
     <div id="applicationSuccess" hidden tabindex="-1" role="status" style="text-align:center;padding:2rem 0;">
       <h3>Спасибо за заявку!</h3>
       <p>Заявка на бесплатный пробный урок получена. Свяжемся с вами в течение дня, чтобы подобрать удобное время.</p>
+      <div class="form-note success-contacts">
+        <a href="https://t.me/allacpl" target="_blank" rel="noopener noreferrer">Написать в Telegram</a>
+        <a href="https://vk.com/id471050181" target="_blank" rel="noopener noreferrer">Написать в ВК</a>
+      </div>
     </div>
   </div>
 </section>
@@ -1314,6 +1288,7 @@
       item.setAttribute('role', 'option');
       item.addEventListener('click', () => {
         select.value = opt.value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
         textSpan.textContent = opt.textContent;
         trigger.classList.remove('placeholder', 'error');
         dropdown.querySelectorAll('.select-option').forEach(o => o.classList.remove('selected'));
@@ -1342,35 +1317,34 @@
   document.addEventListener('click', closeAllSelects);
 
   const API_BASE = 'https://functions.yandexcloud.net/d4eqdl6bdcadp3m4o967';
+  const requiredFields = ['student_name', 'student_last', 'grade', 'course', 'parent_name', 'phone', 'dataConsent']
+    .map(id => document.getElementById(id));
+  function fieldControl(field) {
+    return field.closest('.select-wrap')?.querySelector('.select-trigger') || field;
+  }
+  function updateFieldState(field) {
+    const valid = field.type === 'checkbox' ? field.checked : Boolean(field.value.trim());
+    fieldControl(field).setAttribute('aria-invalid', String(!valid));
+    field.closest('.consent-row')?.classList.toggle('error', !valid);
+    return valid;
+  }
+  requiredFields.forEach(field => {
+    field.addEventListener(field.matches('select, [type=checkbox]') ? 'change' : 'input', () => {
+      if (fieldControl(field).getAttribute('aria-invalid') === 'true') updateFieldState(field);
+    });
+  });
   let submitting = false;
   async function submitForm() {
     if (submitting) return;
-    const fields = ['student_name','student_last','grade','course','parent_name','phone'];
-    let valid = true;
-    fields.forEach(id => {
-      const el = document.getElementById(id);
-      const trigger = el.closest('.select-wrap')?.querySelector('.select-trigger');
-      if (!el.value.trim()) {
-        if (trigger) trigger.classList.add('error');
-        else el.style.borderColor = '#E24B4A';
-        valid = false;
-      } else {
-        if (trigger) trigger.classList.remove('error');
-        else el.style.borderColor = '';
-      }
-    });
-    const consent = document.getElementById('dataConsent');
-    consent.closest('.consent-row').classList.toggle('error', !consent.checked);
-    consent.setAttribute('aria-invalid', String(!consent.checked));
-    if (!consent.checked) valid = false;
-    if (!valid) {
-      alert('Пожалуйста, заполните обязательные поля и подтвердите согласие на обработку персональных данных.');
+    const invalidFields = requiredFields.filter(field => !updateFieldState(field));
+    if (invalidFields.length) {
+      fieldControl(invalidFields[0]).focus();
       return;
     }
     const status = document.getElementById('formStatus');
     status.textContent = '';
     if (!API_BASE) {
-      status.textContent = 'Онлайн-запись пока недоступна. Пожалуйста, напишите в Telegram по ссылке ниже.';
+      status.textContent = 'Онлайн-запись пока недоступна. Пожалуйста, напишите в Telegram через контакты внизу страницы.';
       return;
     }
     const button = document.querySelector('#form .form-submit button');
@@ -1417,6 +1391,23 @@
       document.getElementById('applicationFields').setAttribute('aria-busy', 'false');
     }
   }
+
+  const reviewTrack = document.getElementById('reviewTrack');
+  const reviewPrev = document.getElementById('reviewPrev');
+  const reviewNext = document.getElementById('reviewNext');
+  function updateReviewControls() {
+    reviewPrev.disabled = reviewTrack.scrollLeft <= 1;
+    reviewNext.disabled = reviewTrack.scrollLeft + reviewTrack.clientWidth >= reviewTrack.scrollWidth - 1;
+  }
+  function scrollReview(direction) {
+    const step = reviewTrack.children[1].offsetLeft - reviewTrack.children[0].offsetLeft;
+    reviewTrack.scrollBy({ left: direction * step, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }
+  reviewPrev.addEventListener('click', () => scrollReview(-1));
+  reviewNext.addEventListener('click', () => scrollReview(1));
+  reviewTrack.addEventListener('scroll', updateReviewControls, { passive: true });
+  window.addEventListener('resize', updateReviewControls);
+  updateReviewControls();
 
   const gallery = document.getElementById('lightbox');
   const galleryImage = document.getElementById('lightboxImg');
