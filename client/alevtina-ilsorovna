@@ -783,7 +783,7 @@
     <h1>Научу верить в себя и <em>достигать таких высот, что учёба становится поводом для гордости!</em></h1>
     <p class="hero-desc">Скорочтение, ментальная арифметика, мнемотехника и русский язык для учеников 5–14 лет.</p>
     <div class="hero-photo-mobile">
-      <img id="hero-tutor-photo-mobile" src="images/alevtina-ilsorovna/tutor/hero2.jpg" alt="Алевтина Ильсоровна — репетитор">
+      <img id="hero-tutor-photo-mobile" src="images/alevtina-ilsorovna/tutor/portrait-scarf.jpg" alt="Алевтина Ильсоровна — репетитор">
     </div>
     <div class="hero-btns">
       <a href="#form" class="btn-primary">Записаться на бесплатный урок</a>
@@ -798,7 +798,7 @@
   </div>
   <div class="hero-visual">
     <div class="avatar-frame">
-      <img id="hero-tutor-photo" class="avatar-photo" src="images/alevtina-ilsorovna/tutor/hero2.jpg" alt="Алевтина Ильсоровна — репетитор">
+      <img id="hero-tutor-photo" class="avatar-photo" src="images/alevtina-ilsorovna/tutor/portrait-scarf.jpg" alt="Алевтина Ильсоровна — репетитор">
     </div>
     <p class="hero-membership">Член сообщества профессиональных репетиторов</p>
   </div>
@@ -808,7 +808,7 @@
 <section id="about">
   <div class="about-grid fade-in">
     <div class="about-photo-wrap">
-      <img id="about-tutor-photo" src="images/alevtina-ilsorovna/tutor/about3.png" alt="Алевтина Ильсоровна на занятии">
+      <img id="about-tutor-photo" src="images/alevtina-ilsorovna/tutor/portrait-window.jpg" alt="Алевтина Ильсоровна на занятии">
     </div>
     <div class="about-text">
       <h2 class="section-title">Подружим ребёнка<br><em>с русским языком навсегда</em></h2>
@@ -1176,8 +1176,8 @@
 <script>
   // Photos: drop files into the folders below with these exact names to replace placeholders.
   (function loadMedia() {
-    const heroPhoto = 'images/alevtina-ilsorovna/tutor/hero2.jpg';
-    const aboutPhoto = 'images/alevtina-ilsorovna/tutor/about3.png';
+    const heroPhoto = 'images/alevtina-ilsorovna/tutor/portrait-scarf.jpg';
+    const aboutPhoto = 'images/alevtina-ilsorovna/tutor/portrait-window.jpg';
 
     function setImageWithFallback(img, url, initials, loading) {
       if (!img) return;
