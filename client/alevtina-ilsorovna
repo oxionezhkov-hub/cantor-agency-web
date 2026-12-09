@@ -854,6 +854,17 @@
     .referral-section, .promo-section { border-radius: 18px; padding: 2.25rem 1.5rem; }
     .referral-section { flex-direction: column; text-align: center; }
   }
+  .consent-dialog { margin: auto; width: min(42rem, calc(100% - 2rem)); max-height: 86dvh; overflow: hidden; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .consent-dialog[open] { display: flex; flex-direction: column; }
+  .consent-dialog::backdrop { background: rgba(43, 38, 64, .66); }
+  body:has(.consent-dialog[open]) { overflow: hidden; }
+  .consent-head { display: flex; align-items: flex-start; gap: 1rem; padding: clamp(1rem, 3vw, 2rem); border-bottom: 1px solid var(--border); }
+  .consent-head h2 { flex: 1; font: 700 clamp(1.25rem, 3vw, 1.8rem)/1.2 var(--font-display); color: var(--blue-800); }
+  .consent-close { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--blue-50); color: var(--blue-800); font-size: 1.5rem; cursor: pointer; }
+  .consent-body { padding: clamp(1rem, 3vw, 2rem); overflow-y: auto; overscroll-behavior: contain; color: var(--text-soft); }
+  .consent-body p + p { margin-top: .8rem; }
+  .consent-body h2 { margin: 1.4rem 0 .6rem; font: 700 1.25rem/1.3 var(--font-display); color: var(--blue-800); }
+  .consent-body a, .consent-row a { color: var(--blue-600); }
 </style>
 </head>
 <body>
@@ -1177,7 +1188,7 @@
     </div>
     <label class="consent-row" for="dataConsent">
       <input type="checkbox" id="dataConsent" required aria-describedby="consentText">
-      <span id="consentText">Я даю <a href="/client/alevtina-ilsorovna-consent.html" target="_blank" rel="noopener noreferrer">согласие на обработку персональных данных</a> для рассмотрения заявки и организации занятий. При заполнении анкеты за ребёнка подтверждаю, что являюсь его законным представителем или имею необходимые полномочия.</span>
+      <span id="consentText">Я даю <a id="consentLink" aria-haspopup="dialog" href="/client/alevtina-ilsorovna-consent.html">согласие на обработку персональных данных</a> для рассмотрения заявки и организации занятий. При заполнении анкеты за ребёнка подтверждаю, что являюсь его законным представителем или имею необходимые полномочия.</span>
     </label>
     <div class="form-submit">
       <button type="button" onclick="submitForm()">
@@ -1216,6 +1227,14 @@
 <div class="sticky-cta" id="stickyCta">
   <a href="#form" class="sticky-cta-btn">Записаться на пробный урок</a>
 </div>
+
+<dialog class="consent-dialog" id="consentDialog" aria-labelledby="consentTitle">
+  <div class="consent-head">
+    <h2 id="consentTitle">Согласие на обработку персональных данных</h2>
+    <button class="consent-close" type="button" aria-label="Закрыть" autofocus>×</button>
+  </div>
+  <div class="consent-body" tabindex="0"><p role="status">Загрузка…</p></div>
+</dialog>
 
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
   <button class="lightbox-close" id="lightboxClose" aria-label="Закрыть">&#x2715;</button>
@@ -1286,6 +1305,37 @@
       el.appendChild(img);
     });
   })();
+
+  const consentDialog = document.getElementById('consentDialog');
+  const consentLink = document.getElementById('consentLink');
+  const consentBody = consentDialog.querySelector('.consent-body');
+  let consentLoading = false;
+  consentLink.addEventListener('click', async event => {
+    if (!consentDialog.showModal || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    consentDialog.showModal();
+    consentBody.scrollTop = 0;
+    if (consentLoading || consentBody.querySelector('#consentDocument')) return;
+    consentLoading = true;
+    try {
+      const response = await fetch(consentLink.href);
+      if (!response.ok) throw new Error('Consent document unavailable');
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const content = page.getElementById('consentDocument');
+      if (!content) throw new Error('Consent document missing');
+      consentBody.replaceChildren(content);
+    } catch {
+      const fallback = document.createElement('a');
+      fallback.href = consentLink.href;
+      fallback.target = '_blank';
+      fallback.rel = 'noopener';
+      fallback.textContent = 'Открыть полный текст согласия в новой вкладке';
+      consentBody.replaceChildren(fallback);
+    } finally {
+      consentLoading = false;
+    }
+  });
+  consentDialog.querySelector('.consent-close').addEventListener('click', () => consentDialog.close());
 
   // Burger menu
   const burger = document.getElementById('burger');
