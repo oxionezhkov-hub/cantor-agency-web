@@ -10974,10 +10974,12 @@ async function trackerDialogsSections(env, account, dates) {
   const endpoint = '/messenger/' + AVITO_CHATS_VERSION + '/accounts/' + account.userId + '/chats?chat_types=u2i&limit=100&offset=0';
   const recent = (await avitoJson(token, endpoint)).chats || [];
   const eligible = recent.filter(c => Number(c.updated) >= start).slice(0, 24);
-  let incoming = 0, outgoing = 0, errors = 0, participating = 0, waiting = 0, clipped = 0, responses = [];
+  let incoming = 0, outgoing = 0, errors = 0, participating = 0, waiting = 0, clipped = 0;
+  let declined = 0, booked = 0;
+  const responses = [], unanswered = [];
   for (let idx = 0; idx < eligible.length; idx += 4) {
     const pages = await Promise.allSettled(eligible.slice(idx, idx + 4).map(c => avitoJson(token, '/messenger/' + AVITO_MESSAGES_VERSION + '/accounts/' + account.userId + '/chats/' + encodeURIComponent(c.id) + '/messages?limit=100&offset=0')));
-    for (const page of pages) {
+    for (const [offset, page] of pages.entries()) {
       if (page.status === 'rejected') { errors++; continue; }
       const raw = Array.isArray(page.value) ? page.value : page.value?.messages;
       if (!Array.isArray(raw)) { errors++; continue; }
@@ -10985,14 +10987,25 @@ async function trackerDialogsSections(env, account, dates) {
       const msgs = raw.filter(m => Number(m.created) >= start && Number(m.created) < end && m.author_id && m.type !== 'system').sort((a,b) => a.created - b.created);
       if (!msgs.length) continue;
       participating++;
-      let firstIncoming = null;
+      let firstIncoming = null, declineSignal = false, bookingSignal = false;
       for (const m of msgs) {
         if (String(m.author_id) === String(account.userId)) {
           outgoing++;
+          bookingSignal ||= AI_BOOKED_RE.test(String(m.content?.text || ''));
           if (firstIncoming !== null) { responses.push((m.created - firstIncoming) / 60); firstIncoming = null; }
-        } else { incoming++; if (firstIncoming === null) firstIncoming = m.created; }
+        } else {
+          incoming++;
+          declineSignal ||= AI_DECLINE_RE.test(String(m.content?.text || ''));
+          if (firstIncoming === null) firstIncoming = m.created;
+        }
       }
-      if (firstIncoming !== null) waiting++;
+      if (bookingSignal) booked++;
+      if (declineSignal) declined++;
+      if (firstIncoming !== null) {
+        waiting++;
+        const listing = eligible[idx + offset].context?.value?.title;
+        if (listing && unanswered.length < 5) unanswered.push(String(listing).slice(0, 100) + ' · последнее обращение ' + botMsk(firstIncoming * 1000).date);
+      }
     }
   }
   if (eligible.length && errors === eligible.length) throw Error('dialog_history_unavailable');
@@ -11001,6 +11014,9 @@ async function trackerDialogsSections(env, account, dates) {
   const median = responses.length ? (responses.length % 2 ? responses[mid] : (responses[mid - 1] + responses[mid]) / 2) : null;
   return [{ heading: 'Обращения и ответы', lines: ['Диалоги с сообщениями за период · ' + participating, 'Входящие сообщения · ' + incoming, 'Исходящие сообщения · ' + outgoing,
     'Диалоги, в которых на конец периода последним написал клиент · ' + waiting, 'Медианное время до первого ответа на серию входящих · ' + (median == null ? 'нет наблюдений' : trackerMetricText(median) + ' мин') ] },
+    { heading: 'Сигналы в переписке', lines: ['Упоминание договорённости о встрече в ответе кабинета · ' + booked,
+      'Фраза об отказе или потере интереса у клиента · ' + declined, 'Поиск по фразам, например «до встречи» или «уже нашли». Сигнал не подтверждает состоявшееся занятие или продажу.'] },
+    ...(unanswered.length ? [{ heading: 'Какие обращения проверить', lines: unanswered }] : []),
     { heading: 'Охват выборки Авито', lines: ['Проверено диалогов ' + (eligible.length-errors) + ' из ' + eligible.length + ' выбранных. Метод берёт до 24 последних обновлённых из первых 100 диалогов и до 100 последних сообщений каждого. Системные события исключены.',
       'Ошибки чтения диалогов · ' + errors + '. История ограничена последней страницей в ' + clipped + ' диалогах. Выводы относятся к видимым сообщениям выбранного периода.'] }];
 }
