@@ -60,6 +60,9 @@
   "triggers": {
     "crons": ["*/10 * * * *"]
   },
+  "services": [
+    { "binding": "SALES_INBOX", "service": "tasktracker" }
+  ],
   "kv_namespaces": [
     {
       "binding": "MBA_MYBRAND_KV",

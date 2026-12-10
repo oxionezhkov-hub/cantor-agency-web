@@ -2163,14 +2163,21 @@ async function salesCrmHistoryAppend(kv, clientId, clientName, entries) {
 
 const SALES_CRM_BRIDGE = 'https://tasktracker.oxion-ezhkov.workers.dev/message/api/sales-crm';
 
-async function salesCrmBridge(path, options) {
-  return fetch(SALES_CRM_BRIDGE + path, { ...options, redirect:'error', signal:AbortSignal.timeout(8000) });
+async function salesCrmBridge(env, path, options) {
+  // workerd supports manual redirects. A credential must never follow a redirect.
+  const response = await env.SALES_INBOX.fetch(SALES_CRM_BRIDGE + path, {
+    ...options,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (response.status >= 300 && response.status < 400) throw new Error('inbox_redirect');
+  return response;
 }
 
-async function salesCrmAuthorize(request) {
+async function salesCrmAuthorize(request, env) {
   const credential = request.headers.get('Authorization') || '';
   if (!/^Bearer [^\s]{1,2048}$/.test(credential)) return false;
-  const response = await salesCrmBridge('/session', {headers:{Authorization:credential}});
+  const response = await salesCrmBridge(env, '/session', {headers:{Authorization:credential}});
   if (response.status === 401 || response.status === 403) return false;
   if (!response.ok) throw new Error('inbox_auth_unavailable');
   return true;
@@ -2191,12 +2198,12 @@ async function salesCrmRecords(kv, prefix) {
   return rows;
 }
 
-async function salesCrmLinkedDialogs(request, kv) {
+async function salesCrmLinkedDialogs(request, kv, env) {
   const clients = await salesCrmRecords(kv,'salescrm:client:');
   const ids = [...new Set(clients.map(c=>String(c.tgChatId || '')).filter(id=>/^\d+$/.test(id)))];
   const conversations = [];
   for (let i=0; i<ids.length;i+=500) {
-    const r=await salesCrmBridge('/linked',{method:'POST',
+    const r=await salesCrmBridge(env, '/linked',{method:'POST',
       headers:{Authorization:request.headers.get('Authorization'),'Content-Type':'application/json'},
       body:JSON.stringify({chatIds:ids.slice(i,i+500)})});
     if (!r.ok) return json({error:'inbox_unavailable'},503);
@@ -2307,10 +2314,10 @@ async function handleSalesCrmApi(request, env, url) {
   const kv = env.AVITO_KV;
 
   if (pathname === '/api/salescrm/sync-status' && request.method === 'GET') {
-    const upstream = await salesCrmBridge('/session',{headers:{Authorization:request.headers.get('Authorization')}});
+    const upstream = await salesCrmBridge(env, '/session',{headers:{Authorization:request.headers.get('Authorization')}});
     return upstream.ok ? json(await upstream.json()) : json({error:'inbox_unavailable'},503);
   }
-  if (pathname === '/api/salescrm/dialogs' && request.method === 'GET') return salesCrmLinkedDialogs(request,kv);
+  if (pathname === '/api/salescrm/dialogs' && request.method === 'GET') return salesCrmLinkedDialogs(request,kv,env);
   if (pathname === '/api/salescrm/candidates' || pathname.startsWith('/api/salescrm/candidates/')) {
     return salesCrmCandidateReview(request, kv, url);
   }
@@ -2442,7 +2449,7 @@ async function handleSalesCrmTgSync(request, env, kv) {
   // The producer owns its configured secret. Validate against that origin if the receiver has no mirror.
   if (!supplied || supplied.length > 1024 || (env.SALESCRM_SYNC_SECRET
       ? supplied !== env.SALESCRM_SYNC_SECRET
-      : (await salesCrmBridge('/sync-auth',{method:'POST',headers:{'x-sync-secret':supplied}})).status !== 204)) {
+      : (await salesCrmBridge(env, '/sync-auth',{method:'POST',headers:{'x-sync-secret':supplied}})).status !== 204)) {
     return json({ error: 'unauthorized' }, 401);
   }
   const body = await readJson(request);
@@ -13662,7 +13669,7 @@ async function handleApi(request, env, url, ctx) {
   if (pathname.startsWith('/api/salescrm/')) {
     const headers = {...corsHeaders(),'Access-Control-Allow-Headers':'Content-Type, Authorization','Cache-Control':'private, no-store',Vary:'Authorization'};
     try {
-      if (pathname !== '/api/salescrm/tg/sync' && !await salesCrmAuthorize(request)) {
+      if (pathname !== '/api/salescrm/tg/sync' && !await salesCrmAuthorize(request, env)) {
         return new Response(JSON.stringify({error:'unauthorized'}),{status:401,headers:{...headers,'Content-Type':'application/json'}});
       }
       const result = await handleSalesCrmApi(request, env, url);
