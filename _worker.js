@@ -195,7 +195,7 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, x-dashboard-password, X-Source',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-dashboard-password, X-Source',
     'Access-Control-Max-Age': '86400',
   };
 }
@@ -2161,13 +2161,162 @@ async function salesCrmHistoryAppend(kv, clientId, clientName, entries) {
   }));
 }
 
+const SALES_CRM_BRIDGE = 'https://tasktracker.oxion-ezhkov.workers.dev/message/api/sales-crm';
+
+async function salesCrmBridge(path, options) {
+  return fetch(SALES_CRM_BRIDGE + path, { ...options, redirect:'error', signal:AbortSignal.timeout(8000) });
+}
+
+async function salesCrmAuthorize(request) {
+  const credential = request.headers.get('Authorization') || '';
+  if (!/^Bearer [^\s]{1,2048}$/.test(credential)) return false;
+  const response = await salesCrmBridge('/session', {headers:{Authorization:credential}});
+  if (response.status === 401 || response.status === 403) return false;
+  if (!response.ok) throw new Error('inbox_auth_unavailable');
+  return true;
+}
+
+async function salesCrmRecords(kv, prefix) {
+  const rows = [];
+  let cursor;
+  do {
+    const page = await kv.list({ prefix, cursor, limit: 100 });
+    const keys = page.keys.map(({name}) => name);
+    if (keys.length) {
+      const records = await kv.get(keys, 'json');
+      rows.push(...[...records.values()].filter(Boolean));
+    }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return rows;
+}
+
+async function salesCrmLinkedDialogs(request, kv) {
+  const clients = await salesCrmRecords(kv,'salescrm:client:');
+  const ids = [...new Set(clients.map(c=>String(c.tgChatId || '')).filter(id=>/^\d+$/.test(id)))];
+  const conversations = [];
+  for (let i=0; i<ids.length;i+=500) {
+    const r=await salesCrmBridge('/linked',{method:'POST',
+      headers:{Authorization:request.headers.get('Authorization'),'Content-Type':'application/json'},
+      body:JSON.stringify({chatIds:ids.slice(i,i+500)})});
+    if (!r.ok) return json({error:'inbox_unavailable'},503);
+    conversations.push(...(await r.json()).conversations);
+  }
+  return json({conversations});
+}
+
+// The review queue contains only short pieces of business evidence. Ordinary
+// conversations stay in the owner's inbox until a business signal is found.
+function salesCrmCandidateSignals(text) {
+  const subject = /авитолог|авито.{0,30}(?:продви|продвиж|реклам|лид|заявк)|(?:продви|продвиж|реклам|ведени|привлеч).{0,35}(?:авито|ученик|клиент)|услуг.{0,24}агентств|ваш.{0,18}агентств/i;
+  const intent = /сколько стоит|стоимост|прайс|тариф|услови.{0,20}(?:работ|сотруднич)|хочу|хотел|интересу|нуж(?:ен|на|но|ны)|подключ|запуст|запуск|предложени|договор|оплат|продлит|бюджет|сотруднич|можете|занимаетесь/i;
+  return { subject: subject.test(text), intent: intent.test(text) };
+}
+
+async function salesCrmQueueCandidate(kv, chat, messages, reason = '') {
+  const chatId = String(chat?.id ?? chat?.chatId ?? '');
+  if (!/^[1-9]\d{0,19}$/.test(chatId) || (chat.chatType && chat.chatType !== 'private') || chat.isBot) return { queued: false };
+  if (await kv.get('salescrm:tgdismissed:' + chatId)) return { queued: false, dismissed: true };
+  if (await kv.get('salescrm:tgchat:' + chatId)) return { queued: false };
+  const relevant = [];
+  let incomingIntent = false;
+  let hasSubject = false;
+  const textMessages = (Array.isArray(messages) ? messages : []).filter(message => message && !message.deletedAt && (message.text || message.caption));
+  for (const [index, msg] of textMessages.entries()) {
+    const text = String(msg.text || msg.caption).replace(/\s+/g, ' ').trim();
+    const flags = salesCrmCandidateSignals(text);
+    if (!flags.subject && !flags.intent) continue;
+    if (flags.subject) hasSubject = true;
+    if (flags.intent && msg.direction === 'in') incomingIntent = true;
+    relevant.push({ index, at: Number(msg.at) || 0, direction: msg.direction === 'out' ? 'out' : 'in', text: text.slice(0, 360), ...flags });
+  }
+  // The intent and topic have to be part of the same exchange. A birthday
+  // payment months after an unrelated mention of Avito is not evidence.
+  const evidence = relevant.filter(m => relevant.some(n =>
+    Math.abs(m.index - n.index) <= 4 && (!m.at || !n.at || Math.abs(m.at - n.at) <= 72 * 3600000)
+    && ((m.subject && n.intent && n.direction === 'in') || (m.intent && m.direction === 'in' && n.subject))));
+  const verdictReason = String(reason || '').trim().slice(0, 240);
+  if (!verdictReason && !(hasSubject && incomingIntent && evidence.length)) return { queued: false };
+  const key = 'salescrm:candidate:' + chatId;
+  const prev = await kv.get(key, 'json');
+  const excerpts = (evidence.length ? evidence : relevant.filter(m => m.subject)).slice(-4)
+    .map(({ at, direction, text }) => ({ at, direction, text }));
+  const record = {
+    chatId, name: String(chat.name || chat.displayName || chat.username || 'Без имени').trim().slice(0, 120),
+    username: salesCrmNormalizeTg(chat.username).slice(0, 64),
+    reason: verdictReason || prev?.reason || 'В переписке обсуждаются услуги агентства и интерес клиента.',
+    evidence: excerpts.length ? excerpts : (prev?.evidence || []),
+  };
+  if (!prev || JSON.stringify(prev) !== JSON.stringify(record)) await kv.put(key, JSON.stringify(record));
+  return { queued: true };
+}
+
+async function salesCrmCandidateReview(request, kv, url) {
+  if (url.pathname === '/api/salescrm/candidates' && request.method === 'GET') {
+    const cursor = url.searchParams.get('cursor') || undefined;
+    const page = await kv.list({ prefix: 'salescrm:candidate:', limit: 30, cursor });
+    const keys = page.keys.map(({name}) => name);
+    const rows = keys.length ? [...(await kv.get(keys, 'json')).values()].filter(Boolean) : [];
+    const flags = rows.flatMap(row => ['salescrm:tgdismissed:' + row.chatId, 'salescrm:tgchat:' + row.chatId]);
+    const hidden = flags.length ? await kv.get(flags) : new Map();
+    const candidates = rows.filter(row => !hidden.get('salescrm:tgdismissed:' + row.chatId) && !hidden.get('salescrm:tgchat:' + row.chatId));
+    return json({ candidates: candidates.filter(Boolean), nextCursor: page.list_complete ? null : page.cursor || null });
+  }
+  const route = /^\/api\/salescrm\/candidates\/([1-9]\d{0,19})\/decision$/.exec(url.pathname);
+  if (!route || request.method !== 'POST') return json({ error: 'not_found' }, 404);
+  const chatId = route[1];
+  const body = await readJson(request);
+  if (!['accept', 'dismiss'].includes(body?.decision)) return json({ error: 'invalid_decision' }, 400);
+  const ignoredKey = 'salescrm:tgdismissed:' + chatId, linkKey = 'salescrm:tgchat:' + chatId, pendingKey = 'salescrm:candidate:' + chatId;
+  if (await kv.get(ignoredKey)) return json({ status: 'dismissed' }, body.decision === 'dismiss' ? 200 : 409);
+  const linkedId = await kv.get(linkKey);
+  if (linkedId && await kv.get('salescrm:client:' + linkedId)) {
+    await kv.delete(pendingKey);
+    return json({ status: 'accepted', clientId: linkedId }, body.decision === 'accept' ? 200 : 409);
+  }
+  const candidate = await kv.get(pendingKey, 'json');
+  if (!candidate) return json({ error: 'not_found' }, 404);
+  if (body.decision === 'dismiss') {
+    await kv.put(ignoredKey, '1');
+    await kv.delete(pendingKey);
+    return json({ status: 'dismissed' });
+  }
+  // A colleague may have entered this client manually since the scan.
+  const clients = await salesCrmRecords(kv, 'salescrm:client:');
+  const byId = clients.find(c => String(c.tgChatId || '') === chatId);
+  const matches = clients.filter(c => !c.tgChatId && candidate.username && salesCrmNormalizeTg(c.telegram) === candidate.username);
+  if (!byId && matches.length > 1 && !matches.some(c => c.id === body.clientId)) {
+    return json({ status: 'choose_client', matches: matches.map(c => ({ id: c.id, name: c.name })) });
+  }
+  const existing = byId || matches.find(c => c.id === body.clientId) || matches[0];
+  const now = new Date().toISOString();
+  // Stable id (also after an interrupted request or a double click).
+  const client = existing ? { ...existing, tgChatId: chatId } : {
+    id: 'tg' + chatId, tgChatId: chatId, name: candidate.name, telegram: candidate.username,
+    priority: 'yellow', status: 'Первое сообщение', group: 'НОВЫЕ', comment: '',
+    nextActionDate: '', nextAction: '', source: 'telegram-review', createdAt: now, updatedAt: now,
+  };
+  await kv.put('salescrm:client:' + client.id, JSON.stringify(client));
+  await kv.put(linkKey, client.id);
+  await kv.delete(pendingKey);
+  return json({ status: 'accepted', clientId: client.id });
+}
+
 async function handleSalesCrmApi(request, env, url) {
   const { pathname } = url;
   const kv = env.AVITO_KV;
 
+  if (pathname === '/api/salescrm/sync-status' && request.method === 'GET') {
+    const upstream = await salesCrmBridge('/session',{headers:{Authorization:request.headers.get('Authorization')}});
+    return upstream.ok ? json(await upstream.json()) : json({error:'inbox_unavailable'},503);
+  }
+  if (pathname === '/api/salescrm/dialogs' && request.method === 'GET') return salesCrmLinkedDialogs(request,kv);
+  if (pathname === '/api/salescrm/candidates' || pathname.startsWith('/api/salescrm/candidates/')) {
+    return salesCrmCandidateReview(request, kv, url);
+  }
+
   if (pathname === '/api/salescrm/clients' && request.method === 'GET') {
-    const list = await kv.list({ prefix: 'salescrm:client:' });
-    const records = await Promise.all(list.keys.map((k) => kv.get(k.name, 'json')));
+    const records = await salesCrmRecords(kv,'salescrm:client:');
     const clients = records.filter(Boolean).sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : 1));
     return json({ clients });
   }
@@ -2234,7 +2383,12 @@ async function handleSalesCrmApi(request, env, url) {
     if (!historyEntries.length) return json({ client: existing });
 
     if ('tgChatId' in body && updated.tgChatId !== (existing.tgChatId || '')) {
-      if (!updated.tgChatId) updated.lastMessage = null;
+      if (updated.tgChatId) {
+        const owner = await kv.get(`salescrm:tgchat:${updated.tgChatId}`);
+        if (owner && owner !== id) return json({error:'already_linked'},409);
+      }
+      updated.lastMessage = null;
+      if (existing.tgChatId) await kv.put(`salescrm:tgdismissed:${existing.tgChatId}`, '1');
       await salesCrmSetChatLink(kv, updated, existing.tgChatId);
     }
     updated.updatedAt = now;
@@ -2284,7 +2438,11 @@ async function handleSalesCrmApi(request, env, url) {
 //         update?: { status?, nextActionDate?, nextAction? }, create?: bool, reason?: string }
 // Reply: { client | null, dismissed?: true }
 async function handleSalesCrmTgSync(request, env, kv) {
-  if (!env.SALESCRM_SYNC_SECRET || request.headers.get('x-sync-secret') !== env.SALESCRM_SYNC_SECRET) {
+  const supplied = request.headers.get('x-sync-secret');
+  // The producer owns its configured secret. Validate against that origin if the receiver has no mirror.
+  if (!supplied || supplied.length > 1024 || (env.SALESCRM_SYNC_SECRET
+      ? supplied !== env.SALESCRM_SYNC_SECRET
+      : (await salesCrmBridge('/sync-auth',{method:'POST',headers:{'x-sync-secret':supplied}})).status !== 204)) {
     return json({ error: 'unauthorized' }, 401);
   }
   const body = await readJson(request);
@@ -2298,17 +2456,22 @@ async function handleSalesCrmTgSync(request, env, kv) {
   const linkedId = await kv.get(`salescrm:tgchat:${chatId}`);
   if (linkedId) {
     client = await kv.get(`salescrm:client:${linkedId}`, 'json');
-    if (!client) await kv.delete(`salescrm:tgchat:${chatId}`);
+    if (client && String(client.tgChatId) !== chatId) client = null;
   }
 
   // 2. A row whose Telegram field is this person's username (added by hand, never linked yet).
   let dirty = false;
   const historyEntries = [];
-  if (!client && username) {
-    const list = await kv.list({ prefix: 'salescrm:client:' });
-    const records = await Promise.all(list.keys.map((k) => kv.get(k.name, 'json')));
-    client = records.find((c) => c && !c.tgChatId && salesCrmNormalizeTg(c.telegram) === username) || null;
-    if (client) {
+  if (!client && await kv.get(`salescrm:tgdismissed:${chatId}`)) return json({client:null,dismissed:true});
+  if (!client) {
+    const records = await salesCrmRecords(kv,'salescrm:client:');
+    const exact = records.filter(c => String(c.tgChatId || '') === chatId);
+    const sameHandle = username && /^[a-z0-9_]{3,32}$/.test(username) ? records.filter(c=>salesCrmNormalizeTg(c.telegram) === username) : [];
+    if (exact.length > 1 || (!exact.length && (sameHandle.length>1 || sameHandle[0]?.tgChatId))) return json({client:null,ambiguous:true});
+    client = exact[0] || sameHandle[0] || null;
+    if (exact.length === 1) {
+      await kv.put(`salescrm:tgchat:${chatId}`, client.id);
+    } else if (client) {
       historyEntries.push({ action: 'update', field: 'tgChatId', oldValue: null, newValue: chatId, source: 'telegram' });
       client.tgChatId = chatId;
       await salesCrmSetChatLink(kv, client, null);
@@ -2316,42 +2479,24 @@ async function handleSalesCrmTgSync(request, env, kv) {
     }
   }
 
-  // 3. New lead found by the AI.
+  // Unlinked sales leads go to the owner's review queue before a CRM row exists.
   const now = new Date().toISOString();
   if (!client) {
-    if (await kv.get(`salescrm:tgdismissed:${chatId}`)) return json({ client: null, dismissed: true });
-    if (!body.create) return json({ client: null });
-    const id = crypto.randomUUID().replace(/-/g, '').slice(0, 10);
-    client = {
-      id,
-      name: String(chat.name || '').trim().slice(0, 120) || (username ? '@' + username : 'Telegram ' + chatId),
-      telegram: username,
-      priority: 'yellow',
-      status: 'Первое сообщение',
-      group: 'НОВЫЕ',
-      comment: body.reason ? `🤖 Добавлен из Telegram: ${String(body.reason).slice(0, 300)}` : '🤖 Добавлен из Telegram',
-      nextActionDate: '',
-      nextAction: '',
-      tgChatId: chatId,
-      source: 'telegram-ai',
-      createdAt: now,
-      updatedAt: now,
-    };
-    await salesCrmSetChatLink(kv, client, null);
-    await salesCrmHistoryAppend(kv, id, client.name, [{ action: 'create', field: null, oldValue: null, newValue: null, source: 'telegram-ai' }]);
-    dirty = true;
+    const queued = await salesCrmQueueCandidate(kv, chat, body.evidence || [body.lastMessage],
+      body.create ? (body.reason || 'Диалог отмечен фильтром продаж.') : '');
+    return json({ client: null, ...queued });
   }
 
   // Last message: shown in the row; never bumps updatedAt (that's "last edited by a person/AI").
   const lm = body.lastMessage;
-  if (lm && typeof lm === 'object' && Number(lm.at) >= Number((client.lastMessage && client.lastMessage.at) || 0)) {
-    client.lastMessage = {
+  if (lm && typeof lm === 'object' && Number(lm.at) >= Number(client.lastMessage?.at || 0)) {
+    const lastMessage = {
       text: String(lm.text || '').slice(0, 400),
       at: Number(lm.at) || Date.now(),
       direction: lm.direction === 'out' ? 'out' : 'in',
       type: String(lm.type || 'text').slice(0, 20),
     };
-    dirty = true;
+    if (JSON.stringify(lastMessage) !== JSON.stringify(client.lastMessage)) { client.lastMessage = lastMessage; dirty = true; }
   }
 
   const update = body.update;
@@ -13515,7 +13660,19 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (pathname.startsWith('/api/salescrm/')) {
-    return handleSalesCrmApi(request, env, url);
+    const headers = {...corsHeaders(),'Access-Control-Allow-Headers':'Content-Type, Authorization','Cache-Control':'private, no-store',Vary:'Authorization'};
+    try {
+      if (pathname !== '/api/salescrm/tg/sync' && !await salesCrmAuthorize(request)) {
+        return new Response(JSON.stringify({error:'unauthorized'}),{status:401,headers:{...headers,'Content-Type':'application/json'}});
+      }
+      const result = await handleSalesCrmApi(request, env, url);
+      const response = new Response(result.body,result);
+      if (pathname === '/api/salescrm/tg/sync') response.headers.set('X-Sales-Archive-Version','1');
+      for (const [k,v] of Object.entries(headers)) response.headers.set(k,v);
+      return response;
+    } catch {
+      return new Response(JSON.stringify({error:'salescrm_temporarily_unavailable'}),{status:503,headers:{...headers,'Content-Type':'application/json'}});
+    }
   }
 
   // Before the dashboard's own routes: the academy has its own sign-in (see handleAcademyApi).

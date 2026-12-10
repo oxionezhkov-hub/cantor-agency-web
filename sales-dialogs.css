@@ -1,0 +1,28 @@
+.crm-sections{display:flex;align-items:center;gap:6px;max-width:1600px;margin:0 auto;padding:16px 24px 0}
+.crm-section{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:8px 15px;border:1px solid var(--border);border-radius:100px;background:white;color:var(--text);font:600 13px 'Geologica',sans-serif;cursor:pointer}
+.crm-section[aria-pressed=true]{background:var(--dark);border-color:var(--dark);color:white}
+.sales-dialogs{display:grid;grid-template-columns:clamp(240px,30%,380px) minmax(0,1fr);height:clamp(360px,calc(100dvh - 174px),1000px);max-width:1552px;margin:16px auto;padding:0 24px}
+.dialog-list,.dialog-detail{min-width:0;border:1px solid var(--border);background:white;overflow:hidden}
+.dialog-list{border-radius:16px 0 0 16px;overflow-y:auto;scrollbar-gutter:stable}
+.dialog-detail{border-left:0;border-radius:0 16px 16px 0;display:grid;place-items:stretch}
+.dialog-row{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:14px 16px;background:white;border:0;border-bottom:1px solid var(--border);text-align:left;color:var(--text);font:inherit;cursor:pointer}
+.dialog-row:hover{background:var(--bg)}
+.dialog-row[aria-current=true]{background:var(--accent-bg);box-shadow:inset 3px 0 var(--red)}
+.dialog-row strong,.dialog-snippet{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dialog-row strong{font-size:14px}
+.dialog-snippet,.dialog-row time{font-size:12px;color:var(--muted)}
+.dialog-row time{text-align:right}
+.dialog-count{justify-self:end;padding:2px 6px;border-radius:10px;background:var(--red-dark);color:white;font-size:11px;font-weight:700}
+.dialog-empty{align-self:center;text-align:center;padding:24px;color:var(--muted);font-size:14px}
+.dialog-detail .chat-drawer{position:static;width:100%;height:100%;min-height:0;border:0;box-shadow:none;transform:none;transition:none;z-index:auto}
+.dialog-detail .chat-drawer:not(.open){display:none}
+.dialog-detail .chat-head{gap:7px}
+@media(max-width:720px){
+  .crm-sections{padding:10px 12px 0;flex-wrap:wrap}
+  .sales-dialogs{grid-template-columns:minmax(0,1fr);padding:0 12px;margin:10px 0;height:calc(100dvh - 184px);min-height:320px}
+  .dialog-list,.dialog-detail{border:1px solid var(--border);border-radius:12px}
+  .dialog-detail{display:none}
+  .sales-dialogs.has-thread .dialog-detail{display:grid}
+  .sales-dialogs.has-thread .dialog-list{display:none}
+  .dialog-detail .chat-head{flex-wrap:wrap}
+}
