@@ -851,6 +851,12 @@ button.mt-slot:hover{border-color:var(--green);background:var(--green-bg)}
 .kb-job-links a:hover{color:var(--accent)}
 .tag-run::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;animation:pulse 1s ease-in-out infinite}
 @media (max-width:900px){.kb-grid{grid-template-columns:1fr}}
+.report-workspace,#reportModal{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.report-workspace h2,.report-chat-title,#reportModal h2{margin:0 0 16px}.report-workspace h3{margin:22px 0 8px}.report-chat-title{margin-top:24px;cursor:pointer;font-size:20px;font-weight:650}
+#reportForm,.report-actions{display:flex;align-items:end;gap:10px;flex-wrap:wrap}#reportForm label{display:grid;gap:5px;font-size:13px;font-weight:600;min-width:0}#reportProject{max-width:260px}#reportForm label[hidden],#reportMore[hidden]{display:none}
+.report-row,#reportModal header{display:flex;align-items:center;justify-content:space-between;gap:12px}.report-row{padding:10px 0;border-top:1px solid var(--line)}.report-open{display:grid;gap:3px;text-align:left;background:none;border:0;color:inherit;min-width:0}.report-open:hover strong{text-decoration:underline}.report-workspace small,#reportModal small,#reportStatus{color:var(--muted)}#reportStatus:empty{display:none}
+#reportModal{box-sizing:border-box;width:min(720px,94vw);max-height:85dvh;margin:auto;overflow:auto}#reportModal::backdrop{background:#251e1a70}#reportModal h2{margin:0 0 4px}#reportContent{overflow-wrap:anywhere;user-select:text}#reportContent section{margin:18px 0}#reportContent p{margin:6px 0}
+@media(max-width:640px){.report-workspace{padding:15px}#reportForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#reportForm label:nth-child(-n+2),#reportCreate{grid-column:1/-1}#reportProject{max-width:100%}.report-row{align-items:flex-start;flex-wrap:wrap}}
 /* ИИ-помощник */
 .ai-wrap{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start}
 .ai-side{position:sticky;top:calc(var(--top) + 16px);display:grid;gap:6px;max-height:calc(100vh - var(--top) - 40px);overflow:auto;padding-bottom:8px}
@@ -1491,10 +1497,21 @@ button.mt-slot:hover{border-color:var(--green);background:var(--green-bg)}
     </section>
 
     <section id="view-ai" hidden>
+      <div id="reportWorkspace" class="report-workspace">
+        <h2>Собрать отчёт</h2>
+        <form id="reportForm"><label>Шаблон<select class="select" id="reportKind"><option value="dialogs">Анализ диалогов</option><option value="portfolio">Состояние кабинетов</option><option value="listings">Эффективность объявлений</option><option value="promotion">Динамика продвижения</option></select></label>
+          <label id="reportProjectLabel">Кабинет<select class="select" id="reportProject"></select></label>
+          <label>С<input class="input" type="date" id="reportFrom" required></label><label>По<input class="input" type="date" id="reportTo" required></label>
+          <button class="btn btn-primary" id="reportCreate" disabled>Собрать отчёт</button></form>
+        <p id="reportStatus" role="status"></p><h3>Мои отчёты</h3><div id="reportHistory"></div>
+        <button class="btn btn-quiet" id="reportMore" hidden>Показать ещё</button>
+      </div>
+      <dialog id="reportModal" aria-labelledby="reportTitle"><header><div><h2 id="reportTitle"></h2><small id="reportDate"></small></div><button class="btn btn-quiet" id="reportClose" aria-label="Закрыть">✕</button></header><div id="reportContent"></div><footer><button class="btn btn-ghost" id="reportCopy">Скопировать текст</button></footer></dialog>
+      <details id="reportChat"><summary class="report-chat-title">Чат с ИИ</summary>
       <div class="ai-wrap">
         <aside class="ai-side" id="aiSide"></aside>
         <div class="ai-main" id="aiMain"></div>
-      </div>
+      </div></details>
     </section>
   </main>
 
@@ -1544,7 +1561,7 @@ async function api(action, body) {
     const idx = (routeFirst + n) % ROUTES.length;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 25000);
+      const timer = setTimeout(() => ctrl.abort(), action === 'reports-create' ? 120000 : 25000);
       const res = await fetch(ROUTES[idx](API_PATH + action), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, signal: ctrl.signal });
       clearTimeout(timer);
       const data = await res.json().catch(() => ({}));
@@ -5968,7 +5985,146 @@ $('drawerRoot').addEventListener('submit', async (e) => {
 // ИИ помнит диалог сжато: короткую память и несколько последних сообщений.
 const AI = { list: null, others: [], cur: prefs.aiCur || '', dlg: null, rendered: false, pollTimer: null, showList: false, sending: false, drafts: {}, openGroups: {} };
 function aiMainId() { return `main-${S.me.id}`; }
+const reportState = { user: null, projects: [], history: [], cursor: null, loading: false, loaded: false, busy: false, selected: null };
+function trackerReportDate(iso) { return new Date(iso).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short' }); }
+function trackerHistory() {
+  $('reportHistory').innerHTML = reportState.history.map(r => `<div class="report-row"><button type="button" class="report-open" data-report-open="${esc(r.id)}"><strong>${esc(r.title)}</strong><small>${esc(trackerReportDate(r.createdAt))} МСК · ${esc(r.from)} — ${esc(r.to)}</small></button><div class="report-actions"><button class="btn btn-ghost btn-sm" data-report-docx="${esc(r.id)}">DOCX</button><button class="btn btn-ghost btn-sm" data-report-pdf="${esc(r.id)}">PDF</button></div></div>`).join('') || '<p class="muted">Здесь появятся собранные отчёты.</p>';
+  $('reportMore').hidden = !reportState.cursor;
+}
+async function loadTrackerReports(more = false) {
+  const who = S.me.id;
+  if (reportState.user !== who) {
+    Object.assign(reportState, { user: who, history: [], projects: [], cursor: null, loading: false, loaded: false, busy: false, selected: null });
+    $('reportFrom').value = anAdd(anYesterday(), -6);
+    $('reportTo').value = anYesterday();
+    $('reportTo').max = anYesterday();
+    $('reportProject').replaceChildren(); trackerHistory();
+    if ($('reportModal').open) $('reportModal').close();
+  }
+  if (reportState.loading || (reportState.loaded && !more)) return;
+  reportState.loading = true;
+  $('reportStatus').textContent = 'Загружаем отчёты…';
+  try {
+    const res = await api('reports-list', { cursor: more ? reportState.cursor : null });
+    if (S.me?.id !== who) return;
+    if (!res.ok) throw Error();
+    const before = $('reportProject').value;
+    $('reportProject').replaceChildren(...res.data.projects.map(p => new Option(p.name, p.id)));
+    if (res.data.projects.some(p => p.id === before)) $('reportProject').value = before;
+    reportState.projects = res.data.projects;
+    reportState.history = [...new Map([...(more ? reportState.history : []), ...res.data.reports].map(r => [r.id, r])).values()];
+    reportState.cursor = res.data.cursor; reportState.loaded = true;
+    $('reportCreate').disabled = !reportState.projects.length || reportState.busy;
+    $('reportStatus').textContent = reportState.projects.length ? '' : 'Нет доступных активных кабинетов.';
+    trackerHistory();
+  } catch { if (S.me?.id === who) $('reportStatus').innerHTML = 'Не удалось получить историю. <button class="btn btn-quiet btn-sm" id="reportRetry">Повторить</button>'; }
+  finally { if (S.me?.id === who) reportState.loading = false; }
+}
+function trackerReportText(r) {
+  return [r.meta.title, trackerReportDate(r.meta.createdAt) + ' МСК · ' + r.meta.from + ' — ' + r.meta.to, ...r.sections.flatMap(s => ['', s.heading, ...s.lines])].join('\n');
+}
+function openTrackerReport(r) {
+  reportState.selected = r;
+  $('reportTitle').textContent = r.meta.title;
+  $('reportDate').textContent = trackerReportDate(r.meta.createdAt) + ' МСК · ' + r.meta.from + ' — ' + r.meta.to;
+  $('reportContent').innerHTML = r.sections.map(s => '<section><h3>' + esc(s.heading) + '</h3>' + s.lines.map(l => '<p>' + esc(l) + '</p>').join('') + '</section>').join('');
+  if (!$('reportModal').open) $('reportModal').showModal();
+}
+let trackerPdfTools;
+function trackerPdfResources() {
+  if (!trackerPdfTools) trackerPdfTools = Promise.all([
+    new Promise((resolve, reject) => {
+      if (window.jspdf) { resolve(); return; }
+      const script = document.createElement('script'); script.src = '/assets/tracker-reports/jspdf-4.2.1.min.js';
+      script.onload = resolve; script.onerror = reject; document.head.appendChild(script);
+    }),
+    fetch('/assets/tracker-reports/report.ttf').then(async res => {
+      if (!res.ok) throw Error();
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let raw = ''; for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.slice(i, i + 8192));
+      return btoa(raw);
+    }),
+  ]).catch(e => { trackerPdfTools = null; throw e; });
+  return trackerPdfTools;
+}
+async function saveTrackerPdf(r) {
+  const [, font] = await trackerPdfResources();
+  const pdf = new window.jspdf.jsPDF({ compress: true, putOnlyUsedFonts: true });
+  pdf.addFileToVFS('Report.ttf', font); pdf.addFont('Report.ttf', 'Report', 'normal'); pdf.setFont('Report');
+  let y = 19;
+  function paragraph(text, size, spacing) {
+    pdf.setFontSize(size);
+    for (const line of pdf.splitTextToSize(String(text), 174)) {
+      if (y > 278) { pdf.addPage(); y = 19; }
+      pdf.text(line, 18, y); y += size * 0.45;
+    }
+    y += spacing;
+  }
+  paragraph(r.meta.title, 18, 3); paragraph(trackerReportDate(r.meta.createdAt) + ' МСК · ' + r.meta.from + ' — ' + r.meta.to, 10, 5);
+  for (const section of r.sections) {
+    if (y > 257) { pdf.addPage(); y = 19; }
+    paragraph(section.heading, 13, 2);
+    for (const line of section.lines) paragraph(line, 10, 1);
+    y += 3;
+  }
+  pdf.save(r.meta.title + ' ' + r.meta.to + '.pdf');
+}
+async function trackerDocx(id, name) {
+  const payload = JSON.stringify({ token: S.token, id });
+  for (let n = 0; n < ROUTES.length; n++) {
+    try {
+      const res = await fetch(ROUTES[(routeFirst + n) % ROUTES.length](API_PATH + 'reports-docx'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload });
+      if (!res.ok) { if ([502,504].includes(res.status)) continue; break; }
+      const blob = await res.blob(), href = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = href; a.download = name + '.docx'; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 5000); return;
+    } catch { /* try next configured API route */ }
+  }
+  throw Error('Не удалось скачать DOCX.');
+}
+$('reportKind').addEventListener('change', () => { $('reportProjectLabel').hidden = $('reportKind').value === 'portfolio'; });
+$('reportForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (reportState.busy) return;
+  const from = $('reportFrom').value, to = $('reportTo').value, length = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+  if (!(length >= 1 && length <= 31) || to > anYesterday()) { $('reportStatus').textContent = 'Выберите от 1 до 31 завершённого дня.'; return; }
+  reportState.busy = true; $('reportCreate').disabled = true;
+  $('reportStatus').textContent = 'Собираем данные…';
+  const who = S.me.id;
+  const id = String(9999999999999 - Date.now()).padStart(13, '0') + '-' + crypto.randomUUID();
+  try {
+    const res = await api('reports-create', { id, kind: $('reportKind').value, projectId: $('reportProject').value, from, to });
+    if (who !== S.me?.id) return;
+    if (!res.ok) throw Error(res.data.message || 'Не удалось собрать отчёт. Повторите позже.');
+    reportState.history = [{ ...res.data.meta, id }, ...reportState.history.filter(r => r.id !== id)];
+    $('reportStatus').textContent = 'Отчёт сохранён.'; trackerHistory(); openTrackerReport(res.data);
+  } catch (e) { if (who === S.me?.id) $('reportStatus').textContent = e.message || 'Ошибка соединения.'; }
+  finally { if (who === S.me?.id) { reportState.busy = false; $('reportCreate').disabled = false; } }
+});
+$('reportWorkspace').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'reportRetry' || b.id === 'reportMore') { loadTrackerReports(b.id === 'reportMore'); return; }
+  const id = b.dataset.reportOpen || b.dataset.reportPdf || b.dataset.reportDocx;
+  if (!id) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.reportDocx) {
+      const meta = reportState.history.find(r => r.id === id);
+      await trackerDocx(id, meta.title + ' ' + meta.to); return;
+    }
+    const res = await api('reports-open', { id });
+    if (!res.ok) throw Error('Отчёт недоступен.');
+    if (b.dataset.reportPdf) await saveTrackerPdf(res.data); else openTrackerReport(res.data);
+  } catch (err) { toast(err.message || 'Не удалось открыть отчёт'); } finally { b.disabled = false; }
+});
+$('reportClose').onclick = () => $('reportModal').close();
+$('reportCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(trackerReportText(reportState.selected)); toast('Отчёт скопирован'); }
+  catch { toast('Выделите текст отчёта и скопируйте вручную'); }
+};
 function renderAi() {
+  loadTrackerReports();
   AI.rendered = true;
   if (!AI.cur) AI.cur = aiMainId();
   renderAiSide();
@@ -6006,6 +6162,7 @@ async function loadAiDialog(id, toBottom) {
 }
 function aiOpen(id) {
   if (!id) return;
+  $('reportChat').open = true;
   if (AI.cur !== id) { AI.drafts[AI.cur] = ($('aiText') || {}).value || ''; AI.cur = id; AI.dlg = null; }
   prefs.aiCur = id.startsWith('main-') ? '' : id; savePrefs();
   AI.showList = false;
@@ -6098,7 +6255,7 @@ function renderAiMessages(toBottom) {
       <div class="ai-examples">${['Что сейчас с клиентом Шевчук? Коротко: цифры, задачи, что ждёт ответа', 'Выгрузи статистику объявлений Ивана Кариентиди за последние 7 дней', 'У каких клиентов падают контакты за неделю?', 'Как по регламенту запускать нового клиента?'].map((x) => `<button class="chip" data-aiexample="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
   const send = $('aiSend');
   if (send) { send.disabled = Boolean(p) || AI.sending; send.title = p ? 'ИИ ещё отвечает — дождитесь ответа или откройте другой диалог' : 'Отправить (Enter)'; }
-  if (toBottom && S.view === 'ai') requestAnimationFrame(() => { if (S.view !== 'ai') return; const c = $('aiMsgs'); if (c && c.lastElementChild) c.lastElementChild.scrollIntoView({ block: 'end' }); window.scrollTo(0, document.documentElement.scrollHeight); });
+  if (toBottom && S.view === 'ai' && $('reportChat').open) requestAnimationFrame(() => { if (S.view !== 'ai' || !$('reportChat').open) return; const c = $('aiMsgs'); if (c && c.lastElementChild) c.lastElementChild.scrollIntoView({ block: 'end' }); window.scrollTo(0, document.documentElement.scrollHeight); });
 }
 function aiAutosize() {
   const t = $('aiText');
