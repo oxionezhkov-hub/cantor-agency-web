@@ -288,14 +288,15 @@ tbody tr:hover .row-del,.lead-card:hover .row-del{opacity:1}
   .bar-row{grid-template-columns:minmax(64px,90px) 1fr 22px;gap:6px}
 }
 </style>
+<link rel="stylesheet" href="/sales-dialogs.css">
 </head>
 <body>
 
 <div id="adminGate">
   <form id="gateForm" class="gate-card">
     <h1>CRM продаж</h1>
-    <p>Внутренний инструмент. Введите пароль доступа.</p>
-    <input type="password" id="gatePassword" placeholder="Пароль" autocomplete="off" autofocus>
+    <p>Введите код доступа владельца MyBrand, который используется в разделе «Сообщения».</p>
+    <input type="password" id="gatePassword" placeholder="Код доступа MyBrand" autocomplete="current-password" autofocus>
     <div class="gate-error" id="gateError">Неверный пароль</div>
     <button type="submit" class="btn-red" style="width:100%">Войти</button>
   </form>
@@ -358,6 +359,17 @@ tbody tr:hover .row-del,.lead-card:hover .row-del{opacity:1}
     </div>
   </div>
 
+  <nav class="crm-sections" id="crmSections" aria-label="Разделы CRM">
+    <button class="crm-section" id="clientSectionBtn" aria-pressed="true" onclick="setDialogView(false)">Клиенты</button>
+    <button class="crm-section" id="dialogSectionBtn" aria-pressed="false" onclick="setDialogView(true)">Диалоги</button>
+    <span id="crmSecondaryNav"></span>
+  </nav>
+  <section id="salesDialogs" class="sales-dialogs hidden" aria-label="Диалоги клиентов">
+    <div id="dialogList" class="dialog-list" aria-label="Список диалогов"></div>
+    <div id="dialogDetail" class="dialog-detail">
+      <div class="dialog-empty" id="dialogPlaceholder">Выберите диалог</div>
+    </div>
+  </section>
   <div class="wrap">
     <table>
       <thead>
@@ -423,10 +435,9 @@ tbody tr:hover .row-del,.lead-card:hover .row-del{opacity:1}
 <div id="toast" class="toast"></div>
 
 <script>
-const ADMIN_STORAGE_KEY = 'salescrm_admin_ok';
-// Client-side gate only (same convention as /avito-export and /serp-analysis) — not a real
-// auth boundary, just keeps the tool out of casual view.
-const ADMIN_PASSWORD = '12345678';
+const INBOX_TOKEN_KEY = 'salescrm_inbox_token';
+let ownerToken = '';
+try { ownerToken = localStorage.getItem(INBOX_TOKEN_KEY) || ''; } catch {}
 // This page can be reached both from cantor.agency (plain nginx, no API) and from the
 // Worker's own host — always call the Worker's own host directly (same pattern as
 // mba-mybrand/serp-analysis/avito-export's API_BASE), relying on its permissive CORS.
@@ -461,16 +472,22 @@ let viewMode = 'table'; // 'table' | 'cards'
 // means "no filter" for that dimension, matching everything.
 const filterValues = { group: new Set(), priority: new Set(), status: new Set() };
 
-async function api(path, opts) {
+async function api(path, opts = {}) {
+  const token = inboxToken();
+  if (!token) throw new Error('Войдите в CRM');
   const res = await fetch(API_BASE + path, {
-    headers: { 'Content-Type': 'application/json' },
     ...opts,
+    cache: 'no-store',
+    headers: { ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...opts.headers, Authorization: 'Bearer ' + token },
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.message || body.error || ('http_' + res.status));
+  const result = await res.json().catch(() => ({}));
+  if (token !== inboxToken()) throw new Error('Сеанс завершён');
+  if (res.status === 401 || res.status === 403) {
+    logout();
+    throw new Error('Нужен код доступа владельца MyBrand');
   }
-  return res.json();
+  if (!res.ok) throw new Error(result.message || result.error || ('http_' + res.status));
+  return result;
 }
 
 function escapeHtml(v) {
@@ -513,33 +530,65 @@ function showToast(text) {
 }
 
 /* ════════════ GATE ════════════ */
-function isAdminUnlocked() { return localStorage.getItem(ADMIN_STORAGE_KEY) === '1'; }
-function logout() {
-  localStorage.removeItem(ADMIN_STORAGE_KEY);
+function rememberToken(value) {
+  ownerToken = value;
+  try {
+    if (value) localStorage.setItem(INBOX_TOKEN_KEY, value);
+    else localStorage.removeItem(INBOX_TOKEN_KEY);
+    localStorage.removeItem('salescrm_admin_ok');
+  } catch {}
+}
+function logout(clearStored = true) {
+  if (clearStored) rememberToken('');
+  else ownerToken = '';
+  window.dispatchEvent(new Event('salescrm-logout'));
+  clearInterval(window._refreshTimer);
+  window._refreshTimer = null;
+  closeChat();
+  setDialogView(false);
+  closeStats();
+  clients = [];
+  chatState.messages = [];
+  chatState.hasMore = false;
+  document.getElementById('tableBody').replaceChildren();
+  document.getElementById('cardsGrid').replaceChildren();
+  dialogSummaries.clear();
+  document.getElementById('chatBody').replaceChildren();
+  document.getElementById('statsBody').replaceChildren();
+  document.getElementById('dialogList').replaceChildren();
+  document.getElementById('chatName').textContent = '';
+  document.getElementById('chatSub').textContent = '';
+  document.getElementById('chatOpenTg').removeAttribute('data-username');
+  renderTable();
   document.getElementById('app').classList.add('hidden');
   document.getElementById('adminGate').classList.remove('hidden');
 }
-document.getElementById('gateForm').addEventListener('submit', (e) => {
+document.getElementById('gateForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = document.getElementById('gatePassword');
-  const err = document.getElementById('gateError');
-  if (input.value === ADMIN_PASSWORD) {
-    localStorage.setItem(ADMIN_STORAGE_KEY, '1');
-    input.value = '';
-    err.classList.remove('show');
-    boot();
-  } else {
-    err.classList.add('show');
-  }
+  if (!input.value.trim()) return;
+  rememberToken(input.value.trim());
+  input.value = '';
+  await boot();
 });
-if (isAdminUnlocked()) boot();
 
 async function boot() {
-  document.getElementById('adminGate').classList.add('hidden');
-  document.getElementById('app').classList.remove('hidden');
-  renderFilterDropdowns();
-  await loadClients();
-  if (!window._refreshTimer) window._refreshTimer = setInterval(refreshClients, CLIENTS_REFRESH_MS);
+  const err = document.getElementById('gateError');
+  err.classList.remove('show');
+  const button = document.querySelector('#gateForm button');
+  button.disabled = true;
+  try {
+    const data = await api('/api/salescrm/clients');
+    clients = data.clients || [];
+    renderFilterDropdowns();
+    renderTable();
+    document.getElementById('adminGate').classList.add('hidden');
+    document.getElementById('app').classList.remove('hidden');
+    if (!window._refreshTimer) window._refreshTimer = setInterval(refreshClients, CLIENTS_REFRESH_MS);
+  } catch (e) {
+    err.textContent = e.message;
+    err.classList.add('show');
+  } finally { button.disabled = false; }
 }
 
 /* ════════════ DATA ════════════ */
@@ -841,6 +890,7 @@ function renderTable() {
       .some((v) => String(v || '').toLowerCase().includes(q));
   });
 
+  if (dialogView) renderDialogRows(rows);
   document.getElementById('emptyState').classList.toggle('hidden', clients.length > 0);
 
   const table = document.querySelector('.wrap table');
@@ -1020,7 +1070,7 @@ async function deleteClient(id) {
 // (a re-render would drop their focus / close the menu). Keeps the existing row order.
 const CLIENTS_REFRESH_MS = 60000;
 async function refreshClients() {
-  if (document.hidden) return;
+  if (document.hidden || !inboxToken()) return;
   const active = document.activeElement;
   if (active && active.closest && active.closest('.wrap') && /^(INPUT|TEXTAREA)$/.test(active.tagName)) return;
   if (document.querySelector('.dd:hover')) return;
@@ -1031,6 +1081,7 @@ async function refreshClients() {
     const known = new Set(next.map((c) => c.id));
     fresh.forEach((c) => { if (!known.has(c.id)) next.push(c); });
     clients = next;
+    if (chatState.clientId && (!chatClient() || (chatClient().tgChatId || null) !== chatState.chatId)) closeChat();
     renderTable();
   } catch (err) { /* transient — next tick retries */ }
 }
@@ -1038,10 +1089,8 @@ async function refreshClients() {
 /* ════════════ TELEGRAM CHAT (via the MyBrand inbox bot) ════════════ */
 // Chats live in the MyBrand worker (repo mybrand-smm), which receives the owner's personal
 // Telegram through a Telegram Business bot. This page talks to its /message API directly with
-// the same access code as the /message page, stored only in this browser — the CRM's own API
-// stays unable to read chats or send messages as the owner.
+// the same owner access code as the CRM. Message content and media are loaded on demand.
 const INBOX_API_BASE = 'https://tasktracker.oxion-ezhkov.workers.dev/message/api';
-const INBOX_TOKEN_KEY = 'salescrm_inbox_token';
 const CHAT_POLL_MS = 8000;
 const CHAT_PAGE = 80;
 const INBOX_TYPE_LABEL = {
@@ -1051,14 +1100,17 @@ const INBOX_TYPE_LABEL = {
 };
 const chatState = { clientId: null, chatId: null, messages: [], hasMore: false, timer: null, sending: false };
 
-function inboxToken() { try { return localStorage.getItem(INBOX_TOKEN_KEY) || ''; } catch (e) { return ''; } }
+function inboxToken() { return ownerToken; }
 async function inboxApi(path, opts = {}) {
+  const token = inboxToken();
   const res = await fetch(INBOX_API_BASE + path, {
+    cache: 'no-store',
     ...opts,
     headers: { Authorization: 'Bearer ' + inboxToken(), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) { const e = new Error('Неверный код доступа MyBrand'); e.unauthorized = true; throw e; }
+  if (token !== inboxToken()) throw new Error('Сеанс завершён');
+  if (res.status === 401) { logout(); const e = new Error('Неверный код доступа MyBrand'); e.unauthorized = true; throw e; }
   if (!res.ok) throw new Error(data.error || ('http_' + res.status));
   return data;
 }
@@ -1178,13 +1230,17 @@ function openChat(clientId) {
   if (!c) return;
   stopChatPolling();
   Object.assign(chatState, { clientId, chatId: c.tgChatId || null, messages: [], hasMore: false });
-  document.getElementById('chatOverlay').classList.remove('hidden');
+  document.getElementById('chatOverlay').classList.toggle('hidden', dialogView);
+  document.getElementById('salesDialogs').classList.toggle('has-thread', dialogView);
+  document.getElementById('dialogPlaceholder').classList.toggle('hidden', dialogView);
+  composerEl().replaceChildren();
+  if (dialogView) renderTable();
   const drawer = document.getElementById('chatDrawer');
   drawer.classList.add('open');
   drawer.setAttribute('aria-hidden', 'false');
   setChatHeader(c, null);
   document.getElementById('chatCompose').classList.add('hidden');
-  if (!inboxToken()) return renderChatSetup();
+  if (!inboxToken()) return logout();
   if (!c.tgChatId) return renderChatPicker();
   loadChat();
 }
@@ -1196,39 +1252,15 @@ function closeChat() {
   const drawer = document.getElementById('chatDrawer');
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
+  document.getElementById('salesDialogs').classList.remove('has-thread');
+  document.getElementById('dialogPlaceholder').classList.remove('hidden');
+  composerEl().replaceChildren();
+  if (dialogView) renderTable();
 }
 function openChatInTelegram() {
   openTelegram(document.getElementById('chatOpenTg').dataset.username);
 }
 
-function renderChatSetup(error) {
-  document.getElementById('chatCompose').classList.add('hidden');
-  document.getElementById('chatBody').innerHTML = `
-    <form class="chat-center" onsubmit="event.preventDefault(); saveInboxToken(this.token.value)">
-      <b style="color:var(--text)">Подключите переписку из Telegram</b><br>
-      Введите код доступа MyBrand — тот же, что на странице /message. Он сохранится только в этом браузере.
-      <input name="token" type="password" placeholder="Код доступа" autocomplete="off">
-      ${error ? `<div style="color:var(--red);margin-bottom:10px">${escapeHtml(error)}</div>` : ''}
-      <button class="btn-red" type="submit" style="width:100%">Подключить</button>
-    </form>`;
-  const input = document.querySelector('#chatBody input');
-  if (input) input.focus();
-}
-async function saveInboxToken(value) {
-  const token = String(value || '').trim();
-  if (!token) return;
-  try { localStorage.setItem(INBOX_TOKEN_KEY, token); } catch (e) { /* private mode — works for this session only */ }
-  try {
-    await inboxApi('/conversations?q=__ping__');
-  } catch (err) {
-    try { localStorage.removeItem(INBOX_TOKEN_KEY); } catch (e) {}
-    return renderChatSetup(err.unauthorized ? 'Код не подошёл' : 'Не удалось проверить: ' + err.message);
-  }
-  if (chatState.clientId) openChat(chatState.clientId);
-}
-
-// A row with no linked chat yet (its @username never wrote since the bot was connected, or it
-// has no username at all): pick the right dialog from the owner's personal chats by hand.
 async function renderChatPicker(query) {
   const body = document.getElementById('chatBody');
   const c = chatClient();
@@ -1258,7 +1290,7 @@ async function renderChatPicker(query) {
           </button>`).join('')
       : '<div style="text-align:center">Ничего не найдено. Диалог появится, как только в нём будет новое сообщение.</div>';
   } catch (err) {
-    if (err.unauthorized) return renderChatSetup('Код доступа больше не подходит');
+    if (err.unauthorized || !inboxToken()) return;
     listEl.textContent = 'Ошибка: ' + err.message;
   }
 }
@@ -1300,35 +1332,39 @@ async function loadChat() {
     if (c && meta && meta.conversation) setChatHeader(c, meta.conversation);
     renderChatMessages(true);
     document.getElementById('chatCompose').classList.remove('hidden');
-    inboxApi(`/conversations/${encodeURIComponent(chatId)}/read`, { method: 'POST' }).catch(() => {});
+    markVisibleRead(chatId, meta && meta.conversation);
     chatState.timer = setInterval(pollChat, CHAT_POLL_MS);
   } catch (err) {
-    if (err.unauthorized) return renderChatSetup('Код доступа больше не подходит');
+    if (chatState.chatId !== chatId || err.unauthorized || !inboxToken()) return;
     body.innerHTML = `<div class="chat-center">${err.message === 'conversation not found'
       ? 'Этот диалог удалён из MyBrand. Нажмите «Отвязать» и выберите другой.'
       : 'Ошибка загрузки: ' + escapeHtml(err.message)}</div>`;
   }
 }
 async function pollChat() {
-  if (document.hidden || !chatState.chatId) return;
+  if (document.hidden || !chatState.chatId || !inboxToken()) return;
   const chatId = chatState.chatId;
   try {
     const page = await fetchChatPage(0);
     if (chatState.chatId !== chatId) return;
     const fresh = page.messages || [];
-    const sig = (list) => list.map((m) => m.id + (m.editedAt || '') + (m.deletedAt || '')).join('|');
+    const sig = (list) => list.map((m) => [m.id, m.editedAt, m.deletedAt].join(':')).join('|');
     const current = chatState.messages.slice(-fresh.length);
-    if (sig(fresh) === sig(current)) return;
-    const older = chatState.messages.slice(0, Math.max(0, chatState.messages.length - fresh.length));
+    if (sig(fresh) === sig(current)) { markVisibleRead(chatId); return; }
     const freshIds = new Set(fresh.map((m) => m.id));
-    chatState.messages = older.filter((m) => !freshIds.has(m.id)).concat(fresh);
+    chatState.messages = chatState.messages.filter((m) => !freshIds.has(m.id)).concat(fresh);
+    chatState.hasMore = chatState.hasMore || Boolean(page.hasMore && chatState.messages.length <= fresh.length);
     renderChatMessages(false);
+    markVisibleRead(chatId);
   } catch (err) { /* transient */ }
 }
 async function loadOlderChat() {
+  const chatId = chatState.chatId;
   try {
     const page = await fetchChatPage(chatState.messages.length);
-    chatState.messages = (page.messages || []).concat(chatState.messages);
+    if (chatId !== chatState.chatId) return;
+    const known = new Set(chatState.messages.map(m => m.id));
+    chatState.messages = (page.messages || []).filter(m => !known.has(m.id)).concat(chatState.messages);
     chatState.hasMore = !!page.hasMore;
     renderChatMessages('keep');
   } catch (err) {
@@ -1428,7 +1464,7 @@ document.addEventListener('paste', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && chatState.clientId && !document.getElementById('chatOverlay').classList.contains('hidden')) closeChat();
+  if (e.key === 'Escape' && chatState.clientId) closeChat();
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && composerEl() && composerEl().contains(e.target)) {
     e.preventDefault();
     sendChatMessage();
@@ -1449,8 +1485,8 @@ async function sendChatMessage() {
       method: 'POST',
       body: JSON.stringify({ html }),
     });
-    editor.innerHTML = '';
     if (chatState.chatId === chatId && message) {
+      editor.innerHTML = '';
       chatState.messages.push(message);
       renderChatMessages(true);
     }
@@ -1472,7 +1508,7 @@ window.deleteClient = deleteClient;
 window.openChat = openChat;
 window.closeChat = closeChat;
 window.openChatInTelegram = openChatInTelegram;
-window.saveInboxToken = saveInboxToken;
+
 window.renderChatPicker = renderChatPicker;
 window.linkChat = linkChat;
 window.unlinkChat = unlinkChat;
@@ -1494,6 +1530,8 @@ window.openTelegram = openTelegram;
 window.autoGrow = autoGrow;
 window.toggleView = toggleView;
 </script>
+<script src="/sales-dialogs.js"></script>
+<script>if (inboxToken()) boot();</script>
 <script src="/at-visit.js" defer></script>
 </body>
 </html>
