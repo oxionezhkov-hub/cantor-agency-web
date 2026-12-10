@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="description" content="Руководство Cantor Agency для владельца сайта на Tilda: приём страницы, домен, публикация, поиск, редактирование и подключение ИИ.">
+  <meta name="description" content="Руководство Cantor Agency для владельца сайта на Tilda: приём страницы, домен, публикация, поиск, продвижение, редактирование и подключение ИИ.">
   <title>Как принять и запустить сайт на Tilda — Cantor Agency</title>
   <link rel="icon" href="/Frame%201000011449.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,20 +16,19 @@
     body { margin:0; color:var(--ink); background:var(--paper); font:400 16px/1.65 Geologica,system-ui,sans-serif }
     main { max-width:860px; padding:32px 24px 64px; margin:auto }
     header, section, nav { border-radius:20px; padding:clamp(22px,5vw,44px); margin-bottom:16px }
-    header { background:#151515; color:white; border-top:5px solid #e8391d }
+    header { background:#fff7ef; border:1px solid #e9dacb }
     .brand,h1,h2 { font-family:Unbounded,system-ui,sans-serif }
-    .brand { display:inline-block; color:white; font-size:14px; font-weight:700; text-decoration:none }
-    .brand span { color:#ff7158 }
+    .brand { display:inline-block; color:var(--ink); font-size:14px; font-weight:700; text-decoration:none }
+    .brand span { color:var(--red) }
     h1 { font-size:clamp(28px,5vw,48px); line-height:1.16; margin:34px 0 16px; letter-spacing:-.04em }
-    header p { color:#e4e0dc; max-width:60ch; margin:0 }
+    header p { color:var(--muted); max-width:60ch; margin:0 }
     nav, section { background:white; border:1px solid var(--border); box-shadow:0 2px 8px #00000008 }
-    nav { padding-block:22px }
-    nav strong { display:block; margin-bottom:10px }
-    nav div { display:flex; flex-wrap:wrap; gap:8px }
+    nav { position:sticky; top:0; z-index:1; padding:4px; border-radius:14px }
+    nav div { display:flex; gap:4px; overflow-x:auto; padding:4px; scrollbar-width:thin }
     nav a,.top { font-weight:500; text-decoration:none }
-    nav a { border:1px solid var(--border); border-radius:100px; color:var(--ink); font-size:14px; padding:7px 14px }
-    nav a:hover { background:#191919; color:white }
-    section { scroll-margin-top:16px }
+    nav a { flex:none; white-space:nowrap; border-radius:10px; color:var(--ink); font-size:14px; padding:8px 12px }
+    nav a:hover,nav a:focus-visible { background:#fff0e7; color:var(--red) }
+    section { scroll-margin-top:76px }
     h2 { font-size:clamp(21px,3vw,30px); line-height:1.28; letter-spacing:-.035em; margin:0 0 20px }
     p { margin:12px 0 }
     ol,ul { margin:0; padding-left:1.5em }
@@ -45,7 +44,7 @@
     .source,.top { font-size:14px }
     .source { margin:16px 0 0 }
     .top { display:inline-block; padding:10px 0 }
-    @media(max-width:540px){main{padding:12px 12px 40px}header,section,nav{padding:20px}h1{margin-top:24px}}
+    @media(max-width:540px){main{padding:12px 12px 40px}header,section{padding:20px}h1{margin-top:24px}}
   </style>
 </head>
 <body>
@@ -56,8 +55,15 @@
     <p>Если мы передаём вам готовую страницу, начните с приёма в свой аккаунт. Когда сайт уже работает, переходите сразу к нужному разделу.</p>
   </header>
   <nav id="contents" aria-label="Содержание">
-    <strong>Что вы хотите сделать?</strong>
-    <div><a href="#receive">Принять страницу</a><a href="#domain">Подключить домен</a><a href="#publish">Опубликовать</a><a href="#search">Попасть в поиск</a><a href="#edit">Внести правки</a><a href="#ai">Подключить ИИ</a></div>
+    <div>
+      <a href="#receive">Приём страницы</a>
+      <a href="#domain">Домен</a>
+      <a href="#publish">Публикация</a>
+      <a href="#search">Индексация</a>
+      <a href="#promotion">Продвижение</a>
+      <a href="#edit">Редактор</a>
+      <a href="#ai">ИИ</a>
+    </div>
   </nav>
 
   <section id="receive">
@@ -109,6 +115,16 @@
     <p class="source"><a href="https://help-ru.tilda.cc/search-engine">SEO в Tilda и подключение поисковых систем</a></p>
   </section>
 
+  <section id="promotion">
+    <h2>Как привлечь посетителей на сайт</h2>
+    <ol>
+      <li><strong>Поделитесь сайтом в соцсетях.</strong> Добавьте ссылку в профиль и расскажите о сайте в закреплённом посте. Подскажите, что читатель найдёт по ссылке. Например, родители смогут посмотреть, как проходят занятия, и записаться на знакомство.</li>
+      <li><strong>Публикуйте на сайте статьи.</strong> Начните с вопроса, который вам часто задают. Например, «Как понять, что ребёнку трудно читать по-английски?». Создайте для статьи отдельную страницу в Tilda, опубликуйте её и добавьте ссылку на неё на главную. В конце статьи предложите следующий шаг, например посмотреть фрагмент занятия.</li>
+      <li><strong>В новых постах давайте ссылку на конкретный материал.</strong> Если разбираете в Telegram или ВКонтакте одну из ошибок при чтении, приведите пример прямо в посте и предложите продолжение: «Ещё три упражнения с примерами собрала в статье». Поставьте рядом ссылку на саму статью.</li>
+    </ol>
+    <p class="check">Если подключена Яндекс Метрика, откройте отчёт «Источники, сводка» и выберите период после публикации. Чтобы различать визиты из отдельных постов, добавляйте к ссылкам разные UTM-метки и сравнивайте их в отчёте «Метки UTM».</p>
+  </section>
+
   <section id="edit">
     <h2>Отредактировать элементы сайта</h2>
     <p>Откройте нужную страницу из списка проекта и наведите курсор на блок. У стандартных блоков есть кнопка <strong>«Контент»</strong>. Для блока со свободной композицией откройте <strong>«Редактировать блок»</strong> — это визуальный редактор Zero Block.</p>
@@ -136,7 +152,7 @@
     <p>Если список пуст, проверьте выбранный проект, срок ключа и права чтения. Отозвать доступ можно в профиле Tilda в разделе MCP-сервера.</p>
     <p class="source"><a href="https://help-ru.tilda.cc/mcp">Инструкция Tilda для вашего ИИ-приложения</a></p>
   </section>
-  <a class="top" href="#contents">↑ К содержанию</a>
+  <a class="top" href="#start">↑ В начало</a>
 </main>
 </body>
 </html>
