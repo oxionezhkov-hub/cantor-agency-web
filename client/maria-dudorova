@@ -519,7 +519,7 @@ p { margin: 0; }
 .x-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:14px;margin-top:clamp(28px,4vw,40px)}
 .x-shot{display:flex;flex-direction:column;gap:8px;min-width:0}
 .x-shot img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--x-r);border:1px solid var(--x-line);background:var(--x-surface)}
-.x-docs .x-shot img{object-fit:contain;padding:8px}
+.x-docs .x-shot img{height:auto;object-fit:contain;padding:8px}
 .x-shot span{font-size:14px;color:var(--x-muted);line-height:1.4}
 .x-logos{display:flex;flex-wrap:wrap;gap:14px;margin-top:clamp(24px,3vw,36px)}
 .x-logo{display:flex;align-items:center;justify-content:center;width:150px;height:96px;padding:12px;background:#fff;border:1px solid var(--x-line);border-radius:var(--x-r)}
@@ -617,6 +617,18 @@ p { margin: 0; }
       <p class="about-lead">Учитель математики по образованию, преподаватель по призванию, предприниматель — с 2025 года.</p>
       <p class="about-body">Первый курс я училась платно: до бюджета не хватило двух баллов. После первого курса перепоступила и продолжила обучение бесплатно на втором. Из 70 человек на нашем физмате до диплома дошли 35. Тогда я поняла: варианты есть всегда, их нужно только искать. Теперь говорю это ученикам, для которых слабый экзамен кажется концом света.</p><p class="about-body">На пятом курсе я искала подработку и выбрала репетиторство — и меня захватило: тот самый блеск в глазах, когда ребёнок говорит «О, я понял». С тех пор я преподаю в частном формате и продолжаю заниматься с учениками лично.</p><p class="about-body">Преподаю с 2009 года. В 2025 году начала развивать собственную школу. Поняла главное: качественно учить можно, когда есть команда и преподаватель не тонет в административных задачах.</p><blockquote class="x-quote"><p>С любой проблемой можно справиться, если есть желание разобраться и найти решение</p><cite>Мария Дудорова</cite></blockquote><p class="about-body">Несколько лет осваивала катание на вейкборде и сноуборде и училась трюкам. Любой трюк нужно разложить на навыки и пережить много падений. В бизнесе и в учёбе так же: разбиваешь задачу на шаги — и если не бросать, приходишь к результату. Ещё люблю путешествовать и выращиваю домашние растения.</p>
       <ol class="timeline"><li class="tl rv"><span class="tl-year">2009</span><div><h3>Первые ученики</h3><p>Пятый курс, частные занятия по математике.</p></div></li><li class="tl rv"><span class="tl-year">2010</span><div><h3>Вятский государственный гуманитарный университет</h3><p>Учитель математики и информатики. Остаюсь в частном формате.</p></div></li><li class="tl rv"><span class="tl-year">2024</span><div><h3>Летние школы МГУ</h3><p>ВМК и мехмат МГУ им. М. В. Ломоносова — подготовка к экзаменам и олимпиадам.</p></div></li><li class="tl rv"><span class="tl-year">2025</span><div><h3>Повышение квалификации</h3><p>«Подготовка экспертов по проверке экзаменационных работ ЕГЭ по математике», 144 часа.</p></div></li><li class="tl rv"><span class="tl-year">2025</span><div><h3>«Формула будущего»</h3><p>На основе частной практики начала развивать онлайн-школу.</p></div></li><li class="tl rv"><span class="tl-year">сейчас</span><div><h3>Методика для команды</h3><p>Развиваю методические материалы и стандарты школы и учу им преподавателей.</p></div></li></ol>
+    </div>
+  </div>
+</section>
+
+<section class="sec x-docs" id="education">
+  <div class="wrap">
+    <h2 class="sec-title">Документы об образовании</h2>
+    <div class="x-gallery">
+      <a class="x-shot" data-lb="education" data-caption="Диплом ВятГГУ — учитель математики и информатики" href="images/maria-dudorova/degree.webp"><img width="480" height="347" src="images/maria-dudorova/degree-thumb.webp" loading="lazy" alt=""><span>Диплом ВятГГУ — учитель математики и информатики</span></a>
+      <a class="x-shot" data-lb="education" data-caption="МГУ — подготовка к экзаменам и олимпиадам" href="images/maria-dudorova/msu-exams.webp"><img width="311" height="440" src="images/maria-dudorova/msu-exams-thumb.webp" loading="lazy" alt=""><span>МГУ — подготовка к экзаменам и олимпиадам</span></a>
+      <a class="x-shot" data-lb="education" data-caption="МГУ — летняя школа для учителей математики" href="images/maria-dudorova/msu-summer.webp"><img width="312" height="440" src="images/maria-dudorova/msu-summer-thumb.webp" loading="lazy" alt=""><span>МГУ — летняя школа для учителей математики</span></a>
+      <a class="x-shot" data-lb="education" data-caption="Удостоверение — подготовка экспертов по проверке работ ЕГЭ по математике" href="images/maria-dudorova/ege-qualification.webp"><img width="480" height="360" src="images/maria-dudorova/ege-qualification-thumb.webp" loading="lazy" alt=""><span>Удостоверение — подготовка экспертов по проверке работ ЕГЭ по математике</span></a>
     </div>
   </div>
 </section>
@@ -837,6 +849,14 @@ p { margin: 0; }
       img.src = a.getAttribute('href');
       img.alt = a.dataset.caption || '';
       cap.textContent = a.dataset.caption || '';
+      if (a.dataset.lb === 'education') {
+        const original = document.createElement('a');
+        original.href = a.href;
+        original.target = '_blank';
+        original.rel = 'noopener';
+        original.textContent = 'Открыть в полном размере';
+        cap.append(document.createElement('br'), original);
+      }
       count.textContent = group.length > 1 ? (idx + 1) + ' / ' + group.length : '';
       bPrev.hidden = bNext.hidden = group.length < 2;
     }
