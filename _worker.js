@@ -4194,6 +4194,9 @@ async function reportDailyRows(kv, dateTo) {
     listByPrefix(kv, 'dailyMetrics:'),
     Promise.all(pullDates.map((date) => kv.get(`avitoPull:${date}`, 'json'))),
   ]);
+  return mergeReportDailyRows(daily, pulls);
+}
+function mergeReportDailyRows(daily, pulls) {
   const byDay = new Map(daily.map((r) => [`${r.projectId}:${r.date}`, { ...r, contactsConfirmed: r.contactsConfirmed === true || r.contacts > 0 }]));
   for (const pull of pulls) {
     if (pull?.status !== 'done') continue;
@@ -4397,6 +4400,9 @@ function buildDailyReportDocx(report, observations) {
   });
   if (!report.clients.length) paras.push(docxParagraph(['Нет клиентов с бюджетом за этот месяц.']));
 
+  return packageReportDocx(paras);
+}
+function packageReportDocx(paras) {
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${paras.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="24"/><w:lang w:val="ru-RU"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="240"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style></w:styles>`;
@@ -9158,6 +9164,7 @@ async function handleAvitoTasksApi(request, env, url, ctx) {
   }
 
   // «ИИ-помощник» — у всех: свои диалоги, руководитель видит и чужие.
+  if (action.startsWith('reports-')) return trackerReportsApi(env, me, action, body);
   if (action.startsWith('ai-')) return atAiApi(env, team, me, action, body, ctx);
 
   if (action === 'meet' || action.startsWith('meet-')) {
@@ -10879,6 +10886,166 @@ async function aiFold(kv, d) {
     }
   }
   return changed;
+}
+
+const AT_REPORTS = {
+  dialogs: 'Анализ диалогов',
+  portfolio: 'Состояние кабинетов',
+  listings: 'Эффективность объявлений',
+  promotion: 'Динамика продвижения',
+};
+function trackerReportDays(from, to) {
+  const valid = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
+  if (!valid(from) || !valid(to) || to > mskYesterday()) return [];
+  const count = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+  return count >= 1 && count <= 31 ? Array.from({ length: count }, (_, i) => avitoAddDays(from, i)) : [];
+}
+async function trackerReportMetrics(kv, projects, dates) {
+  const keys = projects.flatMap(p => dates.map(d => 'dailyMetrics:' + p.id + ':' + d));
+  const read = async keys => {
+    const rows = [];
+    for (let i = 0; i < keys.length; i += 100) {
+      const values = await kv.get(keys.slice(i, i + 100), { type: 'json' });
+      rows.push(...[...values.values()].filter(Boolean));
+    }
+    return rows;
+  };
+  const [daily, pulls] = await Promise.all([read(keys), read(dates.map(d => 'avitoPull:' + d))]);
+  return mergeReportDailyRows(daily, pulls);
+}
+function trackerReportTotal(rows, dates, field) {
+  const byDay = new Map(rows.map(r => [r.date, r]));
+  let sum = 0;
+  for (const date of dates) {
+    const row = byDay.get(date);
+    if (!row || !Number.isFinite(row[field]) || row[field] < 0 || (field === 'contacts' && !row.contactsConfirmed)) return null;
+    sum += row[field];
+  }
+  return sum;
+}
+const trackerMetricText = value => value == null ? 'нет полных данных' : value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+async function trackerMetricsSections(kv, projects, dates, kind) {
+  const previous = dates.map(date => avitoAddDays(date, -dates.length));
+  const rows = await trackerReportMetrics(kv, projects, kind === 'portfolio' ? dates : [...previous, ...dates]);
+  if (kind === 'portfolio') {
+    const groups = new Map(['Проблемные', 'Хорошие', 'Отличные', 'Недостаточно данных'].map(k => [k, []]));
+    for (const p of projects) {
+      const data = rows.filter(r => r.projectId === p.id);
+      const views = trackerReportTotal(data, dates, 'views'), contacts = trackerReportTotal(data, dates, 'contacts');
+      const rate = views > 0 && contacts != null ? 100 * contacts / views : null;
+      const label = rate == null ? 'Недостаточно данных' : rate < 8 ? 'Проблемные' : rate < 12 ? 'Хорошие' : 'Отличные';
+      groups.get(label).push(p.name + ' · просмотры ' + trackerMetricText(views) + ' · контакты ' + trackerMetricText(contacts) + (rate == null ? '' : ' · конверсия ' + trackerMetricText(rate) + '%'));
+    }
+    return [{ heading: 'Как читать оценку', lines: ['Оценка относится к конверсии просмотров в контакты за выбранные даты. Ниже 8% — проблемная, от 8% до 12% — хорошая, от 12% — отличная. При нуле просмотров или неполных данных оценка недоступна. Источник — дневная аналитика трекера.'] },
+      ...[...groups].map(([heading, lines]) => ({ heading: heading + ' · ' + lines.length, lines: lines.length ? lines : ['Кабинетов в этой группе нет.'] }))];
+  }
+  const scoped = rows.filter(row => row.projectId === projects[0].id);
+  const fields = [['budget', 'Расход, ₽'], ['views', 'Просмотры'], ['contacts', 'Контакты']];
+  const lines = fields.map(([field, label]) => {
+    const before = trackerReportTotal(scoped, previous, field), now = trackerReportTotal(scoped, dates, field);
+    const change = before == null || now == null ? null : now - before;
+    return label + ' · ' + trackerMetricText(before) + ' → ' + trackerMetricText(now) + (change == null ? '' : ' · изменение ' + (change > 0 ? '+' : '') + trackerMetricText(change));
+  });
+  return [{ heading: 'Сравнение с предыдущим периодом', lines: [previous[0] + ' — ' + previous.at(-1) + ' и ' + dates[0] + ' — ' + dates.at(-1), ...lines] },
+    { heading: 'Дневная аналитика трекера', lines: dates.map(d => d + ' · ' + fields.map(([field, label]) => label + ' ' + trackerMetricText(trackerReportTotal(scoped, [d], field))).join(' · ')) }];
+}
+async function trackerListingsSections(env, account, dates) {
+  const token = await avitoGetToken(env, account);
+  const items = await fetchAllAvitoItems(token);
+  const metrics = await fetchAvitoDailyStats(token, account.userId, items.map(i => i.id), dates[0], dates.at(-1), []);
+  const withData = [], missing = [];
+  for (const item of items) {
+    const rows = new Map((metrics[item.id] || []).map(r => [r.date, r]));
+    const title = String(item.title || 'Объявление').slice(0, 180) + ' · №' + item.id;
+    if (dates.some(d => !Number.isFinite(rows.get(d)?.uniqContacts) || !Number.isFinite(rows.get(d)?.uniqViews))) { missing.push(title); continue; }
+    const contacts = dates.reduce((s,d) => s + rows.get(d).uniqContacts, 0), views = dates.reduce((s,d) => s + rows.get(d).uniqViews, 0);
+    withData.push({ title, contacts, views });
+  }
+  withData.sort((a,b) => b.contacts - a.contacts || b.views - a.views);
+  const line = a => a.title + ' · контакты ' + a.contacts + ' · просмотры ' + a.views;
+  const group = (heading, lines) => ({ heading: heading + ' · ' + lines.length, lines: lines.length ? lines : ['Объявлений в этой группе нет.'] });
+  return [{ heading: 'Охват', lines: ['В текущем каталоге Авито получено ' + items.length + ' объявлений. Результат — уникальные контакты за период. Для оценки нужны подтверждённые просмотры и контакты за каждый день.' + (items.length >= 5000 ? ' Достигнут предел выборки каталога.' : '')] },
+    group('Дали контакты', withData.filter(a => a.contacts > 0).map(line)),
+    group('Без контактов', withData.filter(a => a.contacts === 0).map(line)), group('Неполная статистика', missing)];
+}
+async function trackerDialogsSections(env, account, dates) {
+  const token = await avitoGetToken(env, account);
+  const start = Date.parse(dates[0] + 'T00:00:00+03:00') / 1000, end = start + dates.length * 86400;
+  const endpoint = '/messenger/' + AVITO_CHATS_VERSION + '/accounts/' + account.userId + '/chats?chat_types=u2i&limit=100&offset=0';
+  const recent = (await avitoJson(token, endpoint)).chats || [];
+  const eligible = recent.filter(c => Number(c.updated) >= start).slice(0, 24);
+  let incoming = 0, outgoing = 0, errors = 0, participating = 0, waiting = 0, clipped = 0, responses = [];
+  for (let idx = 0; idx < eligible.length; idx += 4) {
+    const pages = await Promise.allSettled(eligible.slice(idx, idx + 4).map(c => avitoJson(token, '/messenger/' + AVITO_MESSAGES_VERSION + '/accounts/' + account.userId + '/chats/' + encodeURIComponent(c.id) + '/messages?limit=100&offset=0')));
+    for (const page of pages) {
+      if (page.status === 'rejected') { errors++; continue; }
+      const raw = Array.isArray(page.value) ? page.value : page.value?.messages;
+      if (!Array.isArray(raw)) { errors++; continue; }
+      if (raw.length >= 100 && raw.every(m => Number(m.created) >= start)) clipped++;
+      const msgs = raw.filter(m => Number(m.created) >= start && Number(m.created) < end && m.author_id && m.type !== 'system').sort((a,b) => a.created - b.created);
+      if (!msgs.length) continue;
+      participating++;
+      let firstIncoming = null;
+      for (const m of msgs) {
+        if (String(m.author_id) === String(account.userId)) {
+          outgoing++;
+          if (firstIncoming !== null) { responses.push((m.created - firstIncoming) / 60); firstIncoming = null; }
+        } else { incoming++; if (firstIncoming === null) firstIncoming = m.created; }
+      }
+      if (firstIncoming !== null) waiting++;
+    }
+  }
+  if (eligible.length && errors === eligible.length) throw Error('dialog_history_unavailable');
+  responses.sort((a,b) => a-b);
+  const mid = Math.floor(responses.length / 2);
+  const median = responses.length ? (responses.length % 2 ? responses[mid] : (responses[mid - 1] + responses[mid]) / 2) : null;
+  return [{ heading: 'Обращения и ответы', lines: ['Диалоги с сообщениями за период · ' + participating, 'Входящие сообщения · ' + incoming, 'Исходящие сообщения · ' + outgoing,
+    'Диалоги, в которых на конец периода последним написал клиент · ' + waiting, 'Медианное время до первого ответа на серию входящих · ' + (median == null ? 'нет наблюдений' : trackerMetricText(median) + ' мин') ] },
+    { heading: 'Охват выборки Авито', lines: ['Проверено диалогов ' + (eligible.length-errors) + ' из ' + eligible.length + ' выбранных. Метод берёт до 24 последних обновлённых из первых 100 диалогов и до 100 последних сообщений каждого. Системные события исключены.',
+      'Ошибки чтения диалогов · ' + errors + '. История ограничена последней страницей в ' + clipped + ' диалогах. Выводы относятся к видимым сообщениям выбранного периода.'] }];
+}
+async function trackerReportsApi(env, me, action, body) {
+  const kv = env.AGENCY_DASHBOARD_KV;
+  const all = me.role === 'owner' || me.role === 'assistant';
+  const projects = (await atLoadProjects(kv)).filter(p => !p.inactive && (all || p.ownerId === me.id));
+  const allowed = new Set(projects.map(p => p.id));
+  const signature = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([...allowed].sort()))))).map(v => v.toString(16).padStart(2, '0')).join('');
+  const canRead = m => m && (m.kind === 'portfolio' ? signature === m.scope : allowed.has(m.scope));
+  const prefix = 'at:ireport:' + me.id + ':';
+  if (action === 'reports-list') {
+    const list = await kv.list({ prefix, limit: 50, cursor: body.cursor || undefined });
+    return json({ projects: projects.map(({ id, name }) => ({ id, name })), reports: list.keys.filter(k => canRead(k.metadata)).map(k => ({ ...k.metadata, id: k.name.slice(prefix.length) })), cursor: list.list_complete ? null : list.cursor });
+  }
+  if (!/^[0-9]{13}-[0-9a-f-]{36}$/.test(String(body.id || ''))) return json({ error: 'invalid_id' }, 400);
+  const key = prefix + body.id;
+  const existing = await kv.get(key, 'json');
+  if (existing && !canRead(existing.meta)) return json({ error: 'forbidden' }, 403);
+  if (action === 'reports-docx' && existing) {
+    const r = existing;
+    const paras = [docxParagraph([r.meta.title], { style: 'Heading1' }), docxParagraph([r.meta.from + ' — ' + r.meta.to]), ...r.sections.flatMap(s => [docxParagraph([{ text: s.heading, bold: true }]), ...s.lines.map(l => docxParagraph([l]))])];
+    return new Response(packageReportDocx(paras), { headers: { ...corsHeaders(), 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Cache-Control': 'private, no-store' } });
+  }
+  if (!['reports-create','reports-open'].includes(action)) return json({ error: 'not_found' }, 404);
+  if (existing) return json(existing);
+  if (action !== 'reports-create') return json({ error: 'not_found' }, 404);
+  const { kind, projectId, from, to } = body;
+  const dates = trackerReportDays(from, to);
+  if (!Object.hasOwn(AT_REPORTS, kind) || !dates.length || !projects.length) return json({ error: 'invalid_request' }, 400);
+  const chosen = projects.find(p => p.id === projectId);
+  if (kind !== 'portfolio' && !chosen) return json({ error: 'forbidden' }, 403);
+  let sections;
+  try {
+    if (kind === 'portfolio' || kind === 'promotion') sections = await trackerMetricsSections(kv, kind === 'portfolio' ? projects : [chosen], dates, kind);
+    else {
+      const account = chosen.avitoAccountId && await env.AVITO_KV.get('account:' + chosen.avitoAccountId, 'json');
+      if (!account) return json({ message: 'У этого проекта пока нет подключённого кабинета Авито.' }, 422);
+      sections = kind === 'dialogs' ? await trackerDialogsSections(env, account, dates) : await trackerListingsSections(env, account, dates);
+    }
+  } catch { return json({ message: 'Не удалось прочитать данные источника. Повторите сбор позже.' }, 503); }
+  const meta = { title: AT_REPORTS[kind] + (chosen && kind !== 'portfolio' ? ' · ' + chosen.name.slice(0, 110) : ''), kind, from, to, createdAt: new Date().toISOString(), scope: kind === 'portfolio' ? signature : projectId };
+  const report = { id: body.id, meta, sections };
+  await kv.put(key, JSON.stringify(report), { metadata: meta });
+  return json(report);
 }
 
 async function atAiApi(env, team, me, action, body, ctx) {
