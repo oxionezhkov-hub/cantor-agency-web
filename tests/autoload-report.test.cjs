@@ -280,3 +280,20 @@ test('feed panels switch to pages keyed by report ID when Avito repeats an item'
  assert.equal(exact.summary.complete,true);
  assert.match(c.called[9], /v2\/reports\/indexed\/items.*page=0/);
 });
+
+test('table summaries cache report timestamps without requesting or replacing detail pages', async () => {
+ const latest = ok({ upload_id: 'new', status: 'processing', started_at: '2026-12-10T12:50:00Z' });
+ const completed = ok({ upload_id: 'done', status: 'success_warning', started_at: '2026-12-10T12:00:00Z',
+  finished_at: '2026-12-10T12:04:00Z', stats: { count: 10, sections: [{ slug: 'error', count: 2 }] } });
+ const c = setup([latest, completed]);
+ c.records['autoload-report:panel-v2:one'] = { id: 'existing', items: [{ adId: 'original' }] };
+ const readSummary = () => vm.runInContext('fetchAvitoAutoloadReport(env,account,null,{summaryOnly:true,showCompletedWhileProcessing:true})', c);
+ const { summary } = await readSummary();
+ assert.equal(summary.reportId, 'done');
+ assert.equal(summary.processingReportId, 'new');
+ assert.equal(summary.finishedAt, '2026-12-10T12:04:00Z');
+ assert.equal(summary.sectionStats.sections[0].count, 2);
+ assert.equal((await readSummary()).summary.finishedAt, summary.finishedAt);
+ assert.deepEqual(c.called, ['/autoload/v4/uploads/current', '/autoload/v4/uploads/last_successful']);
+ assert.equal(c.records['autoload-report:panel-v2:one'].items[0].adId, 'original');
+});

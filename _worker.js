@@ -1239,7 +1239,7 @@ async function fetchAvitoVoiceLinks(token, userId, voiceIds) {
 async function fetchAvitoAutoloadReport(env, account, reportId, options = {}) {
   if (reportId) throw new Error('Доступен только последний отчёт автозагрузки');
   const kv = env.AVITO_KV;
-  const key = `autoload-report:${options.showCompletedWhileProcessing ? 'panel-v2' : 'v3'}:${account.id}`;
+  const key = `autoload-report:${options.summaryOnly ? 'summary' : options.showCompletedWhileProcessing ? 'panel-v2' : 'v3'}:${account.id}`;
   const cooldownKey = `autoload-report-cooldown:${account.id}`;
   let state = await kv.get(key, 'json');
   const cooldown = await kv.get(cooldownKey, 'json');
@@ -1264,7 +1264,7 @@ async function fetchAvitoAutoloadReport(env, account, reportId, options = {}) {
   };
   const limited = 'Авито временно ограничил запросы отчёта. Уже загруженные страницы сохранены; загрузка продолжится автоматически.';
   if (cooldown && cooldown.until > now) return result(limited, cooldown.until);
-  if (state && state.complete && state.checkAfter > now && !options.refresh) {
+  if (state && (options.summaryOnly || state.complete) && state.checkAfter > now && !options.refresh) {
     return result(null, state.processingReportId != null ? state.checkAfter : null);
   }
   const token = await avitoGetToken(env, account);
@@ -1314,6 +1314,11 @@ async function fetchAvitoAutoloadReport(env, account, reportId, options = {}) {
     }
     const id = uploadId(upload);
     if (id == null) throw new Error('В ответе Авито отсутствует номер отчёта');
+    if (options.summaryOnly) {
+      state = { upload, processingReportId, items: [], checkAfter: Date.now() + 5 * 60 * 1000 };
+      await kv.put(key, JSON.stringify(state), { expirationTtl: 3600 });
+      return result(null);
+    }
     const reuseComplete = options.showCompletedWhileProcessing && state?.complete;
     if (!state || String(state.id) !== String(id) || (state.source !== source && !reuseComplete)) {
       state = { id, upload, fallbackId, source, page: 1, items: [], complete: false };
@@ -15689,6 +15694,12 @@ async function handleFeedsApi(request, env, url) {
   // and where the cabinet loads from right now (our XML, BananLab or something else).
   if (parts[1] === 'report' && request.method === 'GET') {
     try {
+      if (url.searchParams.get('summary') === '1') {
+        const account = feed.avitoAccountId && await kv.get('account:' + feed.avitoAccountId, 'json');
+        if (!account) return json({ error: 'Кабинет Авито не привязан' }, 400);
+        const { summary } = await fetchAvitoAutoloadReport(env, account, null, { summaryOnly: true, showCompletedWhileProcessing: true });
+        return json({ summary });
+      }
       const { account, token } = await feedsAvitoAccount(env, feed);
       const [result, profile] = await Promise.all([
         fetchAvitoAutoloadReport(env, account, null, { refresh: url.searchParams.get('refresh') === '1', showCompletedWhileProcessing: true }),

@@ -292,6 +292,8 @@ main:has(#pg-feeds:not(.hide)){padding-bottom:10px}
 .ftbl td{padding:8px 10px;background:transparent}
 .ftbl tbody tr:hover td{background:var(--surface)}
 .ftbl tr.off td{opacity:.55}
+.freport{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.freport-time{font-variant-numeric:tabular-nums}
 .ftbl td.fname{width:1%;white-space:nowrap}
 .ftbl td.fname b{color:var(--ink);font-weight:600;margin-right:6px}
 .ftbl td.fname .chip{height:20px;padding:0 8px;font-size:11px;margin-right:4px;vertical-align:1px}
@@ -438,7 +440,7 @@ main:has(#pg-feeds:not(.hide)){padding-bottom:10px}
     <!-- ═══ Автозагрузка ═══ -->
     <section id="pg-feeds" class="hide">
       <div class="row hide" id="fScopeRow" style="margin-bottom:12px"><div class="seg" role="tablist" aria-label="Чьи клиенты"><button type="button" data-fscope="mine" role="tab">Мои клиенты</button><button type="button" data-fscope="all" role="tab">Все</button></div><span class="small muted" id="fScopeNote"></span></div>
-      <div class="fwrap"><table class="ftbl"><thead><tr><th>Клиент</th><th>Таблица</th><th class="r">Объявл.</th><th data-tip="Замечания при сборке XML из таблицы — нажмите на число">Ошибки XML</th><th>XML обновлён</th><th></th></tr></thead><tbody id="fRows"></tbody></table></div>
+      <div class="fwrap"><table class="ftbl"><thead><tr><th>Клиент</th><th>Таблица</th><th class="r">Объявл.</th><th data-tip="Замечания при сборке и время обновления XML">Отчёт XML</th><th data-tip="Результат и время последнего отчёта Авито">Отчёт Авито</th><th></th></tr></thead><tbody id="fRows"></tbody></table></div>
       <div class="fnote"><span class="grow">Google Таблица → XML для автозагрузки Авито. XML пересобирается каждый час и лежит в Яндексе. Новые кабинеты Авито появляются здесь сами.</span><button class="lnkb muted hide" type="button" id="fOffBtn"></button></div>
     </section>
   </main>
@@ -615,7 +617,7 @@ function setPage(p, firstBidsPage) {
   $('#helpBtn').dataset.tip = p === 'feeds' ? 'Инструкция: как работать с автозагрузкой' : 'Как работает раздел';
   history.replaceState(null, '', p === 'feeds' ? '#feeds' : '#bids');
   document.title = p === 'feeds' ? 'Автозагрузка Авито' : 'Ставки Авито';
-  if (p === 'feeds' && !F.loaded) feedsLoad();
+  if (p === 'feeds') feedsLoad(F.loaded);
   if (p === 'bids' && !B.loaded) bidsLoad(firstBidsPage).then(loadStats);
   renderSelbar();
 }
@@ -1521,22 +1523,70 @@ $('#refreshBtn').addEventListener('click', async () => {
 $$('[data-view]').forEach((b) => b.addEventListener('click', () => { view = b.dataset.view; curGroup = null; sel.clear(); render(); }));
 
 /* ═══════════════ Автозагрузка ═══════════════ */
-const F = { loaded: false, feeds: [], accounts: [], serviceAccount: null, showOff: false, scope: lsGet('mb_fscope', 'mine') };
+const F = { loaded: false, feeds: [], accounts: [], serviceAccount: null, showOff: false, scope: lsGet('mb_fscope', 'mine'), reportTimes: new Map() };
 // «Мои клиенты» — ответственный в трекере задач = тот, кто вошёл через трекер. Вход по паролю — только «Все».
 const fMineOn = () => !!(ME && ME.id) && F.scope === 'mine';
 const fMine = (x) => !fMineOn() || x.ownerId === ME.id;
-async function feedsLoad() {
+async function feedsLoad(background = false) {
   const r = await api('/api/dashboard/feeds');
   if (r.status === 401) return showGate();
-  if (!r.ok) { $('#fRows').innerHTML = `<tr><td colspan="6">${emptyState('info', r.data.error || 'Не удалось загрузить')}</td></tr>`; return; }
-  Object.assign(F, r.data, { loaded: true });
+  if (!r.ok) { if (!background) $('#fRows').innerHTML = `<tr><td colspan="6">${emptyState('info', r.data.error || 'Не удалось загрузить')}</td></tr>`; return; }
+  Object.assign(F, r.data, { loaded: true, checkedAt: Date.now() });
   setMe(r.data.me);
   feedsRender();
+  loadFeedReportTimes();
 }
 const feedAccName = (id) => { const a = F.accounts.find((x) => x.id === id); return a ? a.name : ''; };
 // Кнопка строки: иконка + подпись (подпись прячется, когда экран узкий).
 const fb = (attr, slug, icon, label, tip, cls) => `<button class="fbtn${cls ? ' ' + cls : ''}" type="button" ${attr}="${esc(slug)}" data-tip="${esc(tip)}" aria-label="${esc(label)}">${I(icon, 'ic-sm')}<span class="lbl">${esc(label)}</span></button>`;
 function feedErrCount(s) { return s ? (s.error ? 1 : 0) + (s.s3Error ? 1 : 0) + (s.tabs ? s.tabs.filter((t) => t.error).length : 0) + (s.problems || []).length : 0; }
+function feedReportTime(value) {
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? `<time class="small muted freport-time" datetime="${esc(value)}" title="${esc(fmtAt(ms))} МСК">${esc(ago(ms))}</time>` : '';
+}
+function feedAvitoReportCell(slug, summary) {
+  const processing = /^(processing|pending|running|in_progress|scheduled)$/i.test(summary?.status || '');
+  const sections = !processing && summary?.sectionStats?.sections;
+  const count = Array.isArray(sections) ? sections.reduce((n, item) => n + (/^(error|publish_with_problems)$/.test(item.slug) ? Number(item.count) || 0 : 0), 0) : null;
+  const label = count == null ? 'Открыть' : (count ? int(count) : 'нет');
+  const tone = count == null ? '' : (count ? ' amber' : ' green');
+  const at = !processing && (summary?.finishedAt || summary?.startedAt);
+  return `<button class="chip${tone}" type="button" data-report="${esc(slug)}" aria-label="Открыть отчёт Авито" data-tip="Последний отчёт автозагрузки Авито и файл ошибок">${esc(label)}</button>${feedReportTime(at) || (processing ? '<span class="small muted">Обрабатывается</span>' : '')}`;
+}
+function showFeedAvitoSummary(accountId, summary) {
+  const cache = F.reportTimes.get(accountId);
+  F.reportTimes.set(accountId, { summary: summary?.reportId != null ? summary : cache?.summary, checkedAt: Date.now() });
+  $$('[data-f-report-time]').forEach((cell) => {
+    const f = feedBy(cell.dataset.fReportTime);
+    if (f?.avitoAccountId !== accountId) return;
+    const focused = cell.contains(document.activeElement);
+    cell.innerHTML = feedAvitoReportCell(f.slug, F.reportTimes.get(accountId).summary);
+    if (focused) $('button', cell).focus({ preventScroll: true });
+  });
+}
+let feedTimesLoading = false;
+async function loadFeedReportTimes() {
+  if (feedTimesLoading || page !== 'feeds' || document.hidden) return;
+  feedTimesLoading = true;
+  try {
+    const byAccount = new Map($$('[data-f-report-time]').map((cell) => {
+      const feed = feedBy(cell.dataset.fReportTime);
+      return [feed?.avitoAccountId, feed?.slug];
+    }));
+    const due = [...byAccount].filter(([id]) => id && Date.now() - (F.reportTimes.get(id)?.checkedAt || 0) >= 5 * 60 * 1000);
+    const worker = async () => {
+      while (due.length && page === 'feeds' && !document.hidden) {
+        const [accountId, slug] = due.shift();
+        const startedAt = Date.now();
+        const r = await api(`/api/dashboard/feeds/${encodeURIComponent(slug)}/report?summary=1`);
+        if ((F.reportTimes.get(accountId)?.checkedAt || 0) <= startedAt) {
+          showFeedAvitoSummary(accountId, r.ok ? r.data.summary : null);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, due.length) }, worker));
+  } finally { feedTimesLoading = false; }
+}
 function feedsRender() {
   // Кабинеты Авито без фида — сразу в списке, чтобы новые клиенты не терялись.
   const linked = new Set(F.feeds.map((f) => f.avitoAccountId).filter(Boolean));
@@ -1550,15 +1600,15 @@ function feedsRender() {
   $('#fRows').innerHTML = list.map((f) => {
     const s = f.stat, n = feedErrCount(s);
     const fx = s && s.fixes ? s.fixes.reduce((t, x) => t + x.n, 0) : 0;
-    const pill = !s ? '<span class="chip">не собран</span>' : s.error ? `<button class="chip red" data-probs="${f.slug}" type="button">не собран</button>` : n ? `<button class="chip amber" data-probs="${f.slug}" type="button">${n}</button>` : fx ? `<button class="chip green" data-probs="${f.slug}" type="button" data-tip="Ошибок нет; сервис сам поправил значения, которые Авито не принимает — нажмите, чтобы посмотреть">нет · испр.</button>` : '<span class="chip green">нет</span>';
+    const pill = !s ? '<span class="chip">не собран</span>' : s.error ? `<button class="chip red" data-probs="${f.slug}" type="button">не собран</button>` : n ? `<button class="chip amber" data-probs="${f.slug}" type="button">${n}</button>` : fx ? `<button class="chip green" data-probs="${f.slug}" type="button" data-tip="Ошибок нет; сервис сам поправил значения, которые Авито не принимает — нажмите, чтобы посмотреть">нет · испр.</button>` : `<button class="chip green" data-probs="${f.slug}" type="button">нет</button>`;
     const acc = feedAccName(f.avitoAccountId);
     const tags = [!acc && '<span class="chip amber" data-tip="Выберите кабинет в «Изменить»">нет кабинета</span>', !f.enabled && '<span class="chip">выключен</span>', !fMineOn() && f.ownerName && `<span class="small muted" data-tip="Ответственный в трекере задач">${esc(f.ownerName)}</span>`].filter(Boolean).join('');
     return `<tr class="${f.enabled ? '' : 'off'}"><td class="fname" title="${esc(acc && acc !== f.name ? 'Кабинет: ' + acc : '')}"><b>${esc(f.name)}</b>${tags}</td>
       <td><a class="lnkb" href="${esc(f.sheetUrl)}" target="_blank" rel="noopener">Открыть</a></td>
-      <td class="r num">${s && !s.error ? int(s.ads) : '—'}</td><td>${pill}</td>
-      <td class="num small muted" data-tip="${esc(s && s.builtAt || '')}">${s && s.builtAt ? ago(Date.parse(s.builtAt)) : '—'}</td>
+      <td class="r num">${s && !s.error ? int(s.ads) : '—'}</td>
+      <td><div class="freport">${pill}${feedReportTime(s?.s3At || (!s?.error && !s?.s3Error && s?.builtAt))}</div></td>
+      <td>${acc ? `<div class="freport" data-f-report-time="${esc(f.slug)}">${feedAvitoReportCell(f.slug, F.reportTimes.get(f.avitoAccountId)?.summary)}</div>` : '—'}</td>
       <td><div class="fact">
-        ${acc ? fb('data-report', f.slug, 'list', 'Отчёт Авито', 'Последний отчёт автозагрузки Авито и файл ошибок') : ''}
         ${f.bananlabXml ? fb('data-cmp', f.slug, 'info', 'Сравнить', 'Сравнить наш XML с XML BananLab') : ''}
         ${fb('data-copy', f.slug, 'link', 'Ссылка', 'Скопировать ссылку на XML для Авито')}
         ${fb('data-build', f.slug, 'refresh', 'Пересобрать', 'Пересобрать XML из таблицы сейчас')}
@@ -1595,8 +1645,8 @@ $('#fRows').addEventListener('click', async (e) => {
 $('#fAdd').addEventListener('click', () => feedEdit(null));
 $('#fImport').addEventListener('click', feedImport);
 $('#fReload').addEventListener('click', feedsLoad);
-$('#fOffBtn').addEventListener('click', () => { F.showOff = !F.showOff; feedsRender(); });
-$('#fScopeRow').addEventListener('click', (e) => { const b = e.target.closest('[data-fscope]'); if (!b) return; F.scope = b.dataset.fscope; lsSet('mb_fscope', F.scope); feedsRender(); });
+$('#fOffBtn').addEventListener('click', () => { F.showOff = !F.showOff; feedsRender(); loadFeedReportTimes(); });
+$('#fScopeRow').addEventListener('click', (e) => { const b = e.target.closest('[data-fscope]'); if (!b) return; F.scope = b.dataset.fscope; lsSet('mb_fscope', F.scope); feedsRender(); loadFeedReportTimes(); });
 
 /* ── Ошибки: группируем одинаковые, показываем где ── */
 // [{ msg, where }] → карточки «текст ошибки · N раз» со списком мест.
@@ -1675,6 +1725,7 @@ async function feedReport(slug) {
     if (!$('#repBody')) return;
     if (!r.ok) { $('#repBody').innerHTML = `<div class="err-box">${esc(r.data.error || 'Авито не отдал отчёт')}</div>`; return; }
     R[slug] = r.data; renderReport(slug);
+    if (f.avitoAccountId) showFeedAvitoSummary(f.avitoAccountId, r.data.summary);
     if (r.data.summary && r.data.summary.retryAt) {
       const delay = Math.max(15000, r.data.summary.retryAt - Date.now());
       $('#repRe').disabled = true;
@@ -1711,7 +1762,7 @@ function feedsHelp() {
   openModal(`${mHead('Автозагрузка: как работать')}<div class="m-b help">
     <h3>Как это устроено</h3><p>Объявления клиента живут в его <b>Google Таблице</b> (шаблон BananLab). Каждый час сервис собирает из неё XML и кладёт его в Яндекс (<span class="mono">storage.yandexcloud.net/cantor-feeds</span>). Авито сам забирает XML по расписанию кабинета. Правите таблицу — через 1–2 часа изменения на Авито.</p>
     <h3>Новый клиент</h3><ol><li>Добавьте кабинет Авито в дашборде — он сам появится здесь строкой «нет таблицы».</li><li>Таблица клиента: «Настройки доступа» → «Все, у кого есть ссылка» → «Читатель».</li><li>«Добавить таблицу» → вставьте ссылку → «Вкладки» → отметьте вкладку с объявлениями (обычно «Авито_выгрузка») → «Сохранить». XML соберётся сразу.</li><li>«Подключить» → почта для отчётов → «Подключить». Ссылка на наш XML запишется в кабинет Авито.</li><li>«В Авито» — чтобы Авито забрал XML сейчас, а не по расписанию.</li><li>Через час — «Отчёт Авито»: всё ли опубликовалось.</li></ol>
-    <h3>Каждый день</h3><p><b>Ошибки</b> — замечания при сборке XML из таблицы: непонятная ссылка на фото, повтор id, закрытая таблица. Такие строки не попадают в XML. Ещё сервис сверяет значения со справочником Авито (предмет, опыт, аудитория, время работы) и сам ставит правильные, если ответ однозначный, — они в том же окне, в блоке «Исправлено автоматически». <b>Отчёт Авито</b> — что Авито сделал с объявлениями: опубликовано, с проблемами, отклонено; там же «Скачать файл ошибок».</p>
+    <h3>Каждый день</h3><p><b>Отчёт XML</b> — замечания при сборке XML из таблицы: непонятная ссылка на фото, повтор id, закрытая таблица. Такие строки не попадают в XML. Ещё сервис сверяет значения со справочником Авито (предмет, опыт, аудитория, время работы) и сам ставит правильные, если ответ однозначный, — они в том же окне, в блоке «Исправлено автоматически». <b>Отчёт Авито</b> — что Авито сделал с объявлениями: опубликовано, с проблемами, отклонено; там же «Скачать файл ошибок».</p>
     <h3>Фото</h3><p>В Images нужны готовые фотографии. Обработка BananLab (плашки, текст, фон, изменение пропорций) здесь не выполняется; дождитесь её окончания и проверьте Category. В колонке Images — ссылки с Яндекс.Диска, по одной на строку или через « | ». Личные ссылки (disk.yandex.ru/client/disk/…) работают, если на вкладке «Яндекс.Диск.Доступ» в ячейке A2 есть токен; публичные (disk.yandex.ru/i/…) — без токена. Можно писать только имена файлов, если заполнена «Папка на Яндекс Диск».</p>
     <h3>Если что-то не так</h3><ol><li>Изменения не появились — «Пересобрать», затем «В Авито» (Авито разрешает не чаще раза в час).</li><li>Объявление не вышло — «Отчёт Авито», там причина от Авито.</li><li>Кабинет перестал грузить совсем — проверьте подписку Авито (без неё автозагрузка останавливается) и что в «Отчёт Авито» стоит «грузится из нашего XML».</li></ol>
     <h3>Кнопки</h3><p><b>Сравнить</b> — сверка с XML BananLab (для клиентов из импорта) · <b>Ссылка</b> — скопировать ссылку на XML · <b>Изменить</b> — таблица, вкладки, кабинет, выключить автообновление. «Импорт из BananLab» и «Клиент» — вверху справа.</p></div>`, { wide: true });
@@ -1750,7 +1801,7 @@ function feedEdit(slug, preset) {
     const r = ed ? await api('/api/dashboard/feeds/' + ed.slug, { method: 'PUT', body: JSON.stringify(body) }) : await post('/api/dashboard/feeds', body);
     if ($('#eSave')) { b.disabled = false; b.textContent = 'Сохранить'; }
     if (!r.ok) return err(r.data.error || 'Не удалось сохранить');
-    replaceFeed(r.data.feed); closeModal();
+    replaceFeed(r.data.feed); loadFeedReportTimes(); closeModal();
     const s = r.data.feed.stat;
     toast(ed ? 'Сохранено' : (s && s.error ? 'Клиент добавлен, но XML не собран: ' + s.error : `Клиент добавлен, в XML ${s ? s.ads : 0} объявлений`));
   });
@@ -1880,6 +1931,12 @@ function start(firstBidsPage) {
   setPage(page, firstBidsPage);
   setInterval(() => { if (page === 'bids' && !modalEl && !popEl && !document.hidden) bidsLoad(); }, 60000);
   setInterval(() => { if (page === 'bids' && !document.hidden && $('#period').value === 'today') loadStats(); }, 600000);
+  setInterval(() => {
+    if (page !== 'feeds' || document.hidden || !F.loaded) return;
+    $$('.freport-time').forEach((el) => { el.textContent = ago(Date.parse(el.dateTime)); });
+    if (!modalEl && !$('#fRows').contains(document.activeElement) && Date.now() - F.checkedAt >= 5 * 60 * 1000) feedsLoad(true);
+    else loadFeedReportTimes();
+  }, 60000);
 }
 window.addEventListener('hashchange', () => setPage(location.hash === '#feeds' ? 'feeds' : 'bids'));
 if (!getPw()) showGate(); else { $('#app').hidden = false; start(); }
