@@ -452,7 +452,9 @@ try { ownerToken = localStorage.getItem(INBOX_TOKEN_KEY) || ''; } catch {}
 // This page can be reached both from cantor.agency (plain nginx, no API) and from the
 // Worker's own host — always call the Worker's own host directly (same pattern as
 // mba-mybrand/serp-analysis/avito-export's API_BASE), relying on its permissive CORS.
-const API_BASE = 'https://mainweb.oxion-ezhkov.workers.dev';
+const CRM_WORKER_HOST = 'mainweb.oxion-ezhkov.workers.dev';
+const CRM_WORKER_PREVIEW = location.protocol === 'https:' && location.hostname.endsWith('-' + CRM_WORKER_HOST);
+const API_BASE = CRM_WORKER_PREVIEW ? location.origin : 'https://' + CRM_WORKER_HOST;
 
 const STATUSES = ['Первое сообщение','Вопросы','Формат','Оффер','Игнор','Отложенный спрос','Отказ','Продажа'];
 const STATUS_BG = {
