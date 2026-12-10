@@ -2305,6 +2305,10 @@ async function handleSalesCrmApi(request, env, url) {
   const { pathname } = url;
   const kv = env.AVITO_KV;
 
+  if (pathname === '/api/salescrm/sync-status' && request.method === 'GET') {
+    const upstream = await salesCrmBridge('/session',{headers:{Authorization:request.headers.get('Authorization')}});
+    return upstream.ok ? json(await upstream.json()) : json({error:'inbox_unavailable'},503);
+  }
   if (pathname === '/api/salescrm/dialogs' && request.method === 'GET') return salesCrmLinkedDialogs(request,kv);
   if (pathname === '/api/salescrm/candidates' || pathname.startsWith('/api/salescrm/candidates/')) {
     return salesCrmCandidateReview(request, kv, url);
@@ -2437,7 +2441,7 @@ async function handleSalesCrmTgSync(request, env, kv) {
   // The producer owns its configured secret. Validate against that origin if the receiver has no mirror.
   if (!supplied || supplied.length > 1024 || (env.SALESCRM_SYNC_SECRET
       ? supplied !== env.SALESCRM_SYNC_SECRET
-      : !(await salesCrmBridge('/sync-auth',{method:'POST',headers:{'x-sync-secret':supplied}})).ok)) {
+      : (await salesCrmBridge('/sync-auth',{method:'POST',headers:{'x-sync-secret':supplied}})).status !== 204)) {
     return json({ error: 'unauthorized' }, 401);
   }
   const body = await readJson(request);
@@ -13479,6 +13483,7 @@ async function handleApi(request, env, url, ctx) {
       }
       const result = await handleSalesCrmApi(request, env, url);
       const response = new Response(result.body,result);
+      if (pathname === '/api/salescrm/tg/sync') response.headers.set('X-Sales-Archive-Version','1');
       for (const [k,v] of Object.entries(headers)) response.headers.set(k,v);
       return response;
     } catch {
