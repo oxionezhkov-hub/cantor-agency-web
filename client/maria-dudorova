@@ -563,6 +563,22 @@ p { margin: 0; }
 .x-nophoto.h-photo{background:var(--green-soft)}
 </style>
 <link rel="stylesheet" href="client-polish.css?v=20261119-1">
+<style>
+#top .h-photo img, #contact .contact-side img { object-position: center top; }
+#top .h-photo img { animation: none; }
+#media .x-pods { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; gap: clamp(16px, 2vw, 28px); }
+#media .x-pod { grid-column: auto; max-width: none; align-content: start; }
+#media .x-msoc { margin-top: 0; }
+#reviews blockquote { margin: 0; display: flex; flex-direction: column; gap: 18px; }
+#reviews cite { margin-top: auto; color: var(--ink-2); font-style: normal; font-size: 15px; }
+@media (max-width: 899px) {
+  #media .x-pods { grid-template-columns: 1fr; }
+  #media .x-pod { width: 100%; }
+}
+@media (max-width: 980px) {
+  #contact .contact-side { display: block; min-height: 0; aspect-ratio: 4 / 3; }
+}
+</style>
 </head>
 <body data-client-layout="bento">
 
@@ -647,6 +663,16 @@ p { margin: 0; }
   </div>
 </section>
 
+<section class="sec" id="reviews">
+  <div class="wrap">
+    <h2 class="sec-title">Отзывы учеников и родителей</h2>
+    <div class="x-cards" data-items="3">
+      <blockquote class="x-card"><p>А теперь чувствую себя уверенно, когда решаю в школе. Стало намного легче понимать темы. Материал на занятиях объясняют всегда понятно и интересно.</p><cite>Ученица</cite></blockquote>
+      <blockquote class="x-card"><p>Мария, от меня лично огромная благодарность за ваш труд и терпение!</p><cite>Родитель</cite></blockquote>
+      <blockquote class="x-card"><p>Получила 82 балла. Тест показался очень легким, вторая часть тоже была довольно приятной. Конечно геометрия не порадовала, но в остальном все было лучше, чем могло бы быть.</p><cite>Ученица</cite></blockquote>
+    </div>
+  </div>
+</section>
 <section class="sec" id="media">
   <div class="wrap">
     <div class="media x-media rv">
