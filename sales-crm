@@ -287,6 +287,17 @@ tbody tr:hover .row-del,.lead-card:hover .row-del{opacity:1}
   .kpi-card .stat-big{font-size:20px}
   .bar-row{grid-template-columns:minmax(64px,90px) 1fr 22px;gap:6px}
 }
+#salesCandidateReview{width:min(650px,calc(100% - 24px));max-height:85dvh;margin:auto;padding:20px;border:1px solid var(--border);border-radius:16px;background:var(--white);color:var(--text);font:inherit}
+#salesCandidateReview::backdrop{background:rgba(31,28,26,.4)}
+#salesCandidateReview header,.candidate-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#salesCandidateReview header{margin-bottom:16px}
+#salesCandidateReview h2{font-size:20px}
+#salesCandidateReview article{padding:18px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+#salesCandidateReview article p,#salesCandidateReview blockquote{margin:8px 0}
+#salesCandidateReview blockquote{padding:8px 12px;border-left:3px solid var(--border);background:var(--bg);white-space:pre-wrap}
+#salesCandidateReview small{color:var(--muted)}
+#salesCandidateReview .candidate-actions{justify-content:flex-start;flex-wrap:wrap;margin-top:12px}
+#salesCandidateReview [hidden]{display:none}
 </style>
 <link rel="stylesheet" href="/sales-dialogs.css">
 </head>
@@ -1533,5 +1544,11 @@ window.toggleView = toggleView;
 <script src="/sales-dialogs.js"></script>
 <script>if (inboxToken()) boot();</script>
 <script src="/at-visit.js" defer></script>
+<dialog id="salesCandidateReview" aria-labelledby="candidateTitle">
+  <header><h2 id="candidateTitle">Кандидаты из Telegram</h2><form method="dialog"><button class="btn-outline">Закрыть</button></form></header>
+  <div data-list></div><p role="status" aria-live="polite"></p>
+  <button type="button" class="btn-outline" data-more hidden>Загрузить ещё</button>
+</dialog>
+<script src="/sales-crm-candidates.js" defer></script>
 </body>
 </html>
