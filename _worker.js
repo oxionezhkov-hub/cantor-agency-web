@@ -195,7 +195,7 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, x-dashboard-password, X-Source',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-dashboard-password, X-Source',
     'Access-Control-Max-Age': '86400',
   };
 }
@@ -2161,13 +2161,55 @@ async function salesCrmHistoryAppend(kv, clientId, clientName, entries) {
   }));
 }
 
+const SALES_CRM_BRIDGE = 'https://tasktracker.oxion-ezhkov.workers.dev/message/api/sales-crm';
+
+async function salesCrmBridge(path, options) {
+  return fetch(SALES_CRM_BRIDGE + path, { ...options, redirect:'error', signal:AbortSignal.timeout(8000) });
+}
+
+async function salesCrmAuthorize(request) {
+  const credential = request.headers.get('Authorization') || '';
+  if (!/^Bearer [^\s]{1,2048}$/.test(credential)) return false;
+  const response = await salesCrmBridge('/session', {headers:{Authorization:credential}});
+  if (response.status === 401 || response.status === 403) return false;
+  if (!response.ok) throw new Error('inbox_auth_unavailable');
+  return true;
+}
+
+async function salesCrmRecords(kv, prefix) {
+  const rows = [];
+  let cursor;
+  do {
+    const page = await kv.list({prefix, cursor,limit:100});
+    for (let i=0; i<page.keys.length;i+=25) {
+      rows.push(...(await Promise.all(page.keys.slice(i,i+25).map(k=>kv.get(k.name,'json')))).filter(Boolean));
+    }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return rows;
+}
+
+async function salesCrmLinkedDialogs(request, kv) {
+  const clients = await salesCrmRecords(kv,'salescrm:client:');
+  const ids = [...new Set(clients.map(c=>String(c.tgChatId || '')).filter(id=>/^\d+$/.test(id)))];
+  const conversations = [];
+  for (let i=0; i<ids.length;i+=500) {
+    const r=await salesCrmBridge('/linked',{method:'POST',
+      headers:{Authorization:request.headers.get('Authorization'),'Content-Type':'application/json'},
+      body:JSON.stringify({chatIds:ids.slice(i,i+500)})});
+    if (!r.ok) return json({error:'inbox_unavailable'},503);
+    conversations.push(...(await r.json()).conversations);
+  }
+  return json({conversations});
+}
+
 async function handleSalesCrmApi(request, env, url) {
   const { pathname } = url;
   const kv = env.AVITO_KV;
 
+  if (pathname === '/api/salescrm/dialogs' && request.method === 'GET') return salesCrmLinkedDialogs(request,kv);
   if (pathname === '/api/salescrm/clients' && request.method === 'GET') {
-    const list = await kv.list({ prefix: 'salescrm:client:' });
-    const records = await Promise.all(list.keys.map((k) => kv.get(k.name, 'json')));
+    const records = await salesCrmRecords(kv,'salescrm:client:');
     const clients = records.filter(Boolean).sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : 1));
     return json({ clients });
   }
@@ -2234,7 +2276,12 @@ async function handleSalesCrmApi(request, env, url) {
     if (!historyEntries.length) return json({ client: existing });
 
     if ('tgChatId' in body && updated.tgChatId !== (existing.tgChatId || '')) {
-      if (!updated.tgChatId) updated.lastMessage = null;
+      if (updated.tgChatId) {
+        const owner = await kv.get(`salescrm:tgchat:${updated.tgChatId}`);
+        if (owner && owner !== id) return json({error:'already_linked'},409);
+      }
+      updated.lastMessage = null;
+      if (existing.tgChatId) await kv.put(`salescrm:tgdismissed:${existing.tgChatId}`, '1');
       await salesCrmSetChatLink(kv, updated, existing.tgChatId);
     }
     updated.updatedAt = now;
@@ -2284,7 +2331,11 @@ async function handleSalesCrmApi(request, env, url) {
 //         update?: { status?, nextActionDate?, nextAction? }, create?: bool, reason?: string }
 // Reply: { client | null, dismissed?: true }
 async function handleSalesCrmTgSync(request, env, kv) {
-  if (!env.SALESCRM_SYNC_SECRET || request.headers.get('x-sync-secret') !== env.SALESCRM_SYNC_SECRET) {
+  const supplied = request.headers.get('x-sync-secret');
+  // The producer owns its configured secret. Validate against that origin if the receiver has no mirror.
+  if (!supplied || supplied.length > 1024 || (env.SALESCRM_SYNC_SECRET
+      ? supplied !== env.SALESCRM_SYNC_SECRET
+      : !(await salesCrmBridge('/sync-auth',{method:'POST',headers:{'x-sync-secret':supplied}})).ok)) {
     return json({ error: 'unauthorized' }, 401);
   }
   const body = await readJson(request);
@@ -2298,17 +2349,22 @@ async function handleSalesCrmTgSync(request, env, kv) {
   const linkedId = await kv.get(`salescrm:tgchat:${chatId}`);
   if (linkedId) {
     client = await kv.get(`salescrm:client:${linkedId}`, 'json');
-    if (!client) await kv.delete(`salescrm:tgchat:${chatId}`);
+    if (client && String(client.tgChatId) !== chatId) client = null;
   }
 
   // 2. A row whose Telegram field is this person's username (added by hand, never linked yet).
   let dirty = false;
   const historyEntries = [];
-  if (!client && username) {
-    const list = await kv.list({ prefix: 'salescrm:client:' });
-    const records = await Promise.all(list.keys.map((k) => kv.get(k.name, 'json')));
-    client = records.find((c) => c && !c.tgChatId && salesCrmNormalizeTg(c.telegram) === username) || null;
-    if (client) {
+  if (!client && await kv.get(`salescrm:tgdismissed:${chatId}`)) return json({client:null,dismissed:true});
+  if (!client) {
+    const records = await salesCrmRecords(kv,'salescrm:client:');
+    const exact = records.filter(c => String(c.tgChatId || '') === chatId);
+    const sameHandle = username && /^[a-z0-9_]{3,32}$/.test(username) ? records.filter(c=>salesCrmNormalizeTg(c.telegram) === username) : [];
+    if (exact.length > 1 || (!exact.length && (sameHandle.length>1 || sameHandle[0]?.tgChatId))) return json({client:null,ambiguous:true});
+    client = exact[0] || sameHandle[0] || null;
+    if (exact.length === 1) {
+      await kv.put(`salescrm:tgchat:${chatId}`, client.id);
+    } else if (client) {
       historyEntries.push({ action: 'update', field: 'tgChatId', oldValue: null, newValue: chatId, source: 'telegram' });
       client.tgChatId = chatId;
       await salesCrmSetChatLink(kv, client, null);
@@ -2344,14 +2400,14 @@ async function handleSalesCrmTgSync(request, env, kv) {
 
   // Last message: shown in the row; never bumps updatedAt (that's "last edited by a person/AI").
   const lm = body.lastMessage;
-  if (lm && typeof lm === 'object' && Number(lm.at) >= Number((client.lastMessage && client.lastMessage.at) || 0)) {
-    client.lastMessage = {
+  if (lm && typeof lm === 'object' && Number(lm.at) >= Number(client.lastMessage?.at || 0)) {
+    const lastMessage = {
       text: String(lm.text || '').slice(0, 400),
       at: Number(lm.at) || Date.now(),
       direction: lm.direction === 'out' ? 'out' : 'in',
       type: String(lm.type || 'text').slice(0, 20),
     };
-    dirty = true;
+    if (JSON.stringify(lastMessage) !== JSON.stringify(client.lastMessage)) { client.lastMessage = lastMessage; dirty = true; }
   }
 
   const update = body.update;
@@ -13332,7 +13388,18 @@ async function handleApi(request, env, url, ctx) {
   }
 
   if (pathname.startsWith('/api/salescrm/')) {
-    return handleSalesCrmApi(request, env, url);
+    const headers = {...corsHeaders(),'Access-Control-Allow-Headers':'Content-Type, Authorization','Cache-Control':'private, no-store',Vary:'Authorization'};
+    try {
+      if (pathname !== '/api/salescrm/tg/sync' && !await salesCrmAuthorize(request)) {
+        return new Response(JSON.stringify({error:'unauthorized'}),{status:401,headers:{...headers,'Content-Type':'application/json'}});
+      }
+      const result = await handleSalesCrmApi(request, env, url);
+      const response = new Response(result.body,result);
+      for (const [k,v] of Object.entries(headers)) response.headers.set(k,v);
+      return response;
+    } catch {
+      return new Response(JSON.stringify({error:'salescrm_temporarily_unavailable'}),{status:503,headers:{...headers,'Content-Type':'application/json'}});
+    }
   }
 
   // Before the dashboard's own routes: the academy has its own sign-in (see handleAcademyApi).
