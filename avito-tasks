@@ -572,7 +572,7 @@ button.mt-slot:hover{border-color:var(--green);background:var(--green-bg)}
 .mt-opt.new{color:var(--accent-600);font-weight:600}
 .mt-none{padding:10px;color:var(--muted);font-size:13px}
 .mt-wrap{max-width:760px}
-.team-seg{align-self:center}
+.team-seg{align-self:center;max-width:100%;flex-wrap:wrap}
 @media (max-width:900px){.mt-top{grid-template-columns:1fr}.mt-cal{max-width:420px}}
 
 /* ── Рассылки ── */
@@ -1408,7 +1408,7 @@ button.mt-slot:hover{border-color:var(--green);background:var(--green-bg)}
           <h1>Команда</h1>
           <div class="sub">У каждого своя ссылка. Открыв её один раз, человек входит на этом устройстве. Выключите доступ — и все его устройства сразу потеряют вход.</div>
         </div>
-        <div class="seg team-seg"><button data-teamtab="activity">Активность</button><button data-teamtab="access">Доступы</button></div>
+        <div class="seg team-seg"><button data-teamtab="activity">Активность</button><button data-teamtab="access">Доступы</button><button data-view="tasks" data-owner-section hidden>Задачи</button><button data-view="reflection" data-owner-section hidden>Рефлексия</button></div>
       </div>
       <div class="team-add">
         <div><label class="label" for="newName">Новый сотрудник</label><input class="input" id="newName" placeholder="Имя и фамилия" autocomplete="off"></div>
@@ -1425,7 +1425,7 @@ button.mt-slot:hover{border-color:var(--green);background:var(--green-bg)}
           <h1>Команда</h1>
           <div class="sub">Когда кто работал: время и заходы в трекер и на сайт (база знаний, дашборд и другие рабочие страницы), сообщения в чатах и действия с задачами. По часам, московское время.</div>
         </div>
-        <div class="seg team-seg"><button data-teamtab="activity">Активность</button><button data-teamtab="access">Доступы</button></div>
+        <div class="seg team-seg"><button data-teamtab="activity">Активность</button><button data-teamtab="access">Доступы</button><button data-view="tasks" data-owner-section hidden>Задачи</button><button data-view="reflection" data-owner-section hidden>Рефлексия</button></div>
       </div>
       <div class="act-top">
         <div class="seg" id="actMode"><button data-mode="day" class="on">День</button><button data-mode="week">Неделя</button></div>
@@ -1577,7 +1577,7 @@ const S = {
   me: null, users: [], projects: [], tasks: [], clients: null, notifications: [],
   ver: null, bot: null, tgStart: null,
   teamTab: prefs.teamTab === 'access' ? 'access' : 'activity',
-  view: 'tasks', expanded: null,
+  view: null, expanded: null,
   f: { scope: prefs.scope, q: '', client: '', assignee: '', status: normStatuses(prefs.status), priority: '', group: prefs.group },
   draft: null, team: null, freshMember: null, claim: null, reflection: null,
   lastSync: 0, syncing: false, offline: false, pendingRender: false,
@@ -2177,8 +2177,13 @@ function clientAlerts() {
 }
 function renderHeader() {
   if (!S.me) return;
-  const vs = views();
-  if (!vs.some((v) => v.id === S.view)) S.view = 'tasks';
+  const allowed = views();
+  const vs = allowed.filter((v) => v.id !== 'tasks' && v.id !== 'reflection');
+  if (!allowed.some((v) => v.id === S.view)) S.view = vs[0].id;
+  const showNav = vs.length > 1 || S.view !== vs[0].id;
+  document.querySelectorAll('[data-owner-section]').forEach((b) => {
+    b.hidden = !(isOwner() && S.me.id === 'oleg' && allowed.some((v) => v.id === b.dataset.view));
+  });
   const alerts = clientAlerts();
   // Кружок с числом: у «Клиентов» — сколько требуют внимания, у «Рефлексии» — сколько клиентов осталось оценить.
   const left = reflLeft();
@@ -2189,7 +2194,7 @@ function renderHeader() {
   const badge = (v) => (v.id === 'clients' && alerts ? alerts : v.id === 'reflection' && left ? left : v.id === 'meet' && meetToday ? meetToday : v.id === 'mail' && mailWait ? mailWait : 0);
   // Ссылки, а не кнопки: правой кнопкой / колёсиком / Ctrl — открыть раздел в новой вкладке.
   const tabHtml = (v) => `<a class="tab ${S.view === v.id ? 'on' : ''}" href="#${v.id}" data-view="${v.id}" draggable="false">${esc(v.label)}${badge(v) ? `<span class="count">${badge(v)}</span>` : ''}</a>`;
-  $('tabs').innerHTML = vs.length > 1 ? vs.map(tabHtml).join('') : '';
+  $('tabs').innerHTML = showNav ? vs.map(tabHtml).join('') : '';
   // Внизу — не больше пяти кнопок: четыре раздела и «Ещё» со всеми остальными (если разделов больше пяти).
   // Открытый раздел из «Ещё» подсвечивает саму кнопку «Ещё» и показывает её подпись.
   const navBtn = (v) => `<button class="${S.view === v.id ? 'on' : ''}" data-view="${v.id}">${ico(v.icon)}<span class="lb">${esc(v.short || v.label)}</span>${badge(v) ? `<span class="count">${badge(v)}</span>` : ''}</button>`;
@@ -2199,8 +2204,8 @@ function renderHeader() {
   const moreBadge = more.reduce((n, v) => n + (badge(v) || 0), 0);
   $('bottomNav').innerHTML = main.map(navBtn).join('') + (more.length ? `<button class="${cur ? 'on' : ''}" data-navmore aria-label="Ещё разделы">${ico(cur ? cur.icon : 'menu')}<span class="lb">${esc(cur ? cur.short || cur.label : 'Ещё')}</span>${moreBadge ? `<span class="count">${moreBadge}</span>` : ''}</button>` : '');
   NAV_MORE = more.map((v) => ({ ...v, n: badge(v) }));
-  document.body.classList.toggle('solo', vs.length < 2);
-  $('bottomNav').hidden = vs.length < 2;
+  document.body.classList.toggle('solo', !showNav);
+  $('bottomNav').hidden = !showNav;
   $('fab').hidden = S.view !== 'tasks';
   ['tasks', 'ai', 'clients', 'analytics', 'reflection', 'kb', 'meet', 'mail'].forEach((v) => { $('view-' + v).hidden = S.view !== v; });
   // «Команда» — одна вкладка из двух половин: активность и доступы.
