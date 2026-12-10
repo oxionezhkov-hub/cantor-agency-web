@@ -7,7 +7,10 @@ const {webcrypto} = require('node:crypto');
 function setup(rows) {
   const values = new Map(rows.map(c => ['salescrm:client:'+c.id, JSON.stringify(c)]));
   const kv = {
-    get:async (k,t) => t === 'json' ? JSON.parse(values.get(k)||'null') : values.get(k),
+    get:async (key,t) => {
+      const read=k=>t==='json'?JSON.parse(values.get(k)||'null'):values.get(k);
+      return Array.isArray(key)?new Map(key.map(k=>[k,read(k)])):read(key);
+    },
     put:async(k,v) => values.set(k,v),delete:async k=>values.delete(k),
     list:async({prefix,cursor}) => {
       const keys=[...values.keys()].filter(k=>k.startsWith(prefix)),i=Number(cursor)||0;

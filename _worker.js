@@ -2180,9 +2180,11 @@ async function salesCrmRecords(kv, prefix) {
   const rows = [];
   let cursor;
   do {
-    const page = await kv.list({prefix, cursor,limit:100});
-    for (let i=0; i<page.keys.length;i+=25) {
-      rows.push(...(await Promise.all(page.keys.slice(i,i+25).map(k=>kv.get(k.name,'json')))).filter(Boolean));
+    const page = await kv.list({ prefix, cursor, limit: 100 });
+    const keys = page.keys.map(({name}) => name);
+    if (keys.length) {
+      const records = await kv.get(keys, 'json');
+      rows.push(...[...records.values()].filter(Boolean));
     }
     cursor = page.list_complete ? null : page.cursor;
   } while (cursor);
@@ -2253,12 +2255,11 @@ async function salesCrmCandidateReview(request, kv, url) {
   if (url.pathname === '/api/salescrm/candidates' && request.method === 'GET') {
     const cursor = url.searchParams.get('cursor') || undefined;
     const page = await kv.list({ prefix: 'salescrm:candidate:', limit: 30, cursor });
-    const candidates = await Promise.all(page.keys.map(async ({ name }) => {
-      const row = await kv.get(name, 'json');
-      if (!row) return null;
-      const [ignored, linked] = await Promise.all([kv.get('salescrm:tgdismissed:' + row.chatId), kv.get('salescrm:tgchat:' + row.chatId)]);
-      return ignored || linked ? null : row;
-    }));
+    const keys = page.keys.map(({name}) => name);
+    const rows = keys.length ? [...(await kv.get(keys, 'json')).values()].filter(Boolean) : [];
+    const flags = rows.flatMap(row => ['salescrm:tgdismissed:' + row.chatId, 'salescrm:tgchat:' + row.chatId]);
+    const hidden = flags.length ? await kv.get(flags) : new Map();
+    const candidates = rows.filter(row => !hidden.get('salescrm:tgdismissed:' + row.chatId) && !hidden.get('salescrm:tgchat:' + row.chatId));
     return json({ candidates: candidates.filter(Boolean), nextCursor: page.list_complete ? null : page.cursor || null });
   }
   const route = /^\/api\/salescrm\/candidates\/([1-9]\d{0,19})\/decision$/.exec(url.pathname);
@@ -2281,7 +2282,7 @@ async function salesCrmCandidateReview(request, kv, url) {
     return json({ status: 'dismissed' });
   }
   // A colleague may have entered this client manually since the scan.
-  const clients = await listByPrefix(kv, 'salescrm:client:');
+  const clients = await salesCrmRecords(kv, 'salescrm:client:');
   const byId = clients.find(c => String(c.tgChatId || '') === chatId);
   const matches = clients.filter(c => !c.tgChatId && candidate.username && salesCrmNormalizeTg(c.telegram) === candidate.username);
   if (!byId && matches.length > 1 && !matches.some(c => c.id === body.clientId)) {

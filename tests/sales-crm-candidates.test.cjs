@@ -6,7 +6,10 @@ const vm = require('node:vm');
 function harness() {
   const values = new Map();
   const kv = {
-    get: async (k, type) => values.has(k) ? (type === 'json' ? JSON.parse(values.get(k)) : values.get(k)) : null,
+    get: async (key, type) => {
+      const read = k => values.has(k) ? (type === 'json' ? JSON.parse(values.get(k)) : values.get(k)) : null;
+      return Array.isArray(key) ? new Map(key.map(k => [k,read(k)])) : read(key);
+    },
     put: async (k, v) => { values.set(k, v); }, delete: async k => { values.delete(k); },
     list: async ({ prefix }) => ({ keys: [...values.keys()].filter(k => k.startsWith(prefix)).map(name => ({ name })), list_complete: true }),
   };
