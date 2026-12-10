@@ -570,7 +570,10 @@ p { margin: 0; }
 #media .x-pod { grid-column: auto; max-width: none; align-content: start; }
 #media .x-msoc { margin-top: 0; }
 #reviews blockquote { margin: 0; display: flex; flex-direction: column; gap: 18px; }
-#reviews cite { margin-top: auto; color: var(--ink-2); font-style: normal; font-size: 15px; }
+#reviews .rev { margin: 0; }
+html { scrollbar-gutter: stable; }
+.lb { grid-template-rows: minmax(0, 1fr); }
+.lb-fig, .lb-img { min-height: 0; }
 @media (max-width: 899px) {
   #media .x-pods { grid-template-columns: 1fr; }
   #media .x-pod { width: 100%; }
@@ -664,12 +667,33 @@ p { margin: 0; }
 </section>
 
 <section class="sec" id="reviews">
-  <div class="wrap">
-    <h2 class="sec-title">Отзывы учеников и родителей</h2>
-    <div class="x-cards" data-items="3">
-      <blockquote class="x-card"><p>А теперь чувствую себя уверенно, когда решаю в школе. Стало намного легче понимать темы. Материал на занятиях объясняют всегда понятно и интересно.</p><cite>Ученица</cite></blockquote>
-      <blockquote class="x-card"><p>Мария, от меня лично огромная благодарность за ваш труд и терпение!</p><cite>Родитель</cite></blockquote>
-      <blockquote class="x-card"><p>Получила 82 балла. Тест показался очень легким, вторая часть тоже была довольно приятной. Конечно геометрия не порадовала, но в остальном все было лучше, чем могло бы быть.</p><cite>Ученица</cite></blockquote>
+  <div data-carousel>
+    <div class="wrap sec-head">
+      <div><h2 class="sec-title">Отзывы</h2><p class="sec-lead">Что ученики и родители рассказывают о занятиях.</p></div>
+      <div class="car-ctrl">
+        <button class="car-btn" type="button" data-prev aria-label="Предыдущие отзывы"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <button class="car-btn" type="button" data-next aria-label="Следующие отзывы"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+      </div>
+    </div>
+    <div class="car-viewport">
+      <div class="car-track" tabindex="0" role="region" aria-label="Отзывы учеников и родителей">
+        <figure class="rev"><figcaption class="rev-who"><strong>Ученица</strong></figcaption><blockquote>Стало намного легче понимать темы. Материал на занятиях объясняют всегда понятно и интересно.</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-01.webp" data-lb="reviews" data-caption="Отзыв 1 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Родитель</strong></figcaption><blockquote>Мария, от меня лично огромная благодарность за ваш труд и терпение!</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-02.webp" data-lb="reviews" data-caption="Отзыв 2 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Ученица</strong></figcaption><blockquote>Получила 82 балла. Тест показался очень легким, вторая часть тоже была довольно приятной.</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-03.webp" data-lb="reviews" data-caption="Отзыв 3 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Родитель</strong></figcaption><blockquote>Мария Анатольевна всегда находится на связи с родителями, что немаловажно, и, конечно, с ребятами, они могут обратиться к ней и помимо занятий со своими вопросами.</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-04.webp" data-lb="reviews" data-caption="Отзыв 4 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Ученица</strong></figcaption><blockquote>Вы дали мне огромную уверенность в себе и в своих силах.</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-05.webp" data-lb="reviews" data-caption="Отзыв 5 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Ученик</strong></figcaption><blockquote>Очень быстрая обратная связь, и удобно с расписанием</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-06.webp" data-lb="reviews" data-caption="Отзыв 6 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Родитель</strong></figcaption><blockquote>Сдала дочка на 80 баллов, чему мы очень рады.</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-07.webp" data-lb="reviews" data-caption="Отзыв 7 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Родитель</strong></figcaption><blockquote>Такой шикарный результат по математике! Желаем вам трудолюбивых, целеустремленных учеников и высоких результатов!</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-08.webp" data-lb="reviews" data-caption="Отзыв 8 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Отзыв о занятиях</strong></figcaption><blockquote>у меня прогресс по алгебре причём большой. преподаватель всё понятно объясняет</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-09.webp" data-lb="reviews" data-caption="Отзыв 9 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Отзыв о занятиях</strong></figcaption><blockquote>Мы благодарны вашей команде, за проделанную работу.</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-10.webp" data-lb="reviews" data-caption="Отзыв 10 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Ученик</strong></figcaption><blockquote>я с головой подошел спокойно, все хорошо</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-11.webp" data-lb="reviews" data-caption="Отзыв 11 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Родитель</strong></figcaption><blockquote>Когда ребенок занимался с Марией лично, всё было отлично, но как только Мария расширила команду и передала ребенка другим учителям, у него случился откат.</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-12.webp" data-lb="reviews" data-caption="Отзыв 12 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Родитель</strong></figcaption><blockquote>вас рекомендует свои одноклассникам</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-13.webp" data-lb="reviews" data-caption="Отзыв 13 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Отзыв о занятиях</strong></figcaption><blockquote>спасибо вам большое за помощь</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-14.webp" data-lb="reviews" data-caption="Отзыв 14 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Ученик</strong></figcaption><blockquote>Я СДАЛ</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-15.webp" data-lb="reviews" data-caption="Отзыв 15 из 16">Посмотреть полный отзыв</a></div></figure>
+        <figure class="rev"><figcaption class="rev-who"><strong>Ученица</strong></figcaption><blockquote>Спасибо вам большое за поддержку, я очень ценю то, что вы согласились на общение со мной</blockquote><div class="rev-foot"><a class="orig" href="images/maria-dudorova/review-16.webp" data-lb="reviews" data-caption="Отзыв 16 из 16">Посмотреть полный отзыв</a></div></figure>
+      </div>
     </div>
   </div>
 </section>
