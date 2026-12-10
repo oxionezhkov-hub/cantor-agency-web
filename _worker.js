@@ -15629,6 +15629,34 @@ async function handleFeedsApi(request, env, url) {
   const feed = slug && (await kv.get('feed:' + slug, 'json'));
   if (!feed) return json({ error: 'not_found' }, 404);
 
+  // Temporary delivery test for one Avito listing. The same bytes can be retried safely.
+  if (slug === 'natalya-valiulova-4e0a79' && parts[1] === 'photo-test' && parts.length === 3 && request.method === 'PUT') {
+    if (!feedsPasswordOk(request, env)) return json({ error: 'forbidden' }, 403);
+    if (feedsS3(env)?.bucket !== 'cantor-feeds') return json({ error: 'test_storage_unavailable' }, 503);
+    const files = new Map([
+      ['01.png', [1763277, 'a0658979995ef355bf679bdb7534c6587d75f2dacdfb44d1cc0cbc1d4e9fc0f4']],
+      ['02.png', [1656831, 'd00d074afa934d549ff0033997add87b295486f0b88a5c417343fcd3e5d36788']],
+      ['03.png', [1521795, 'eb451362c9ea25386f9ca29a122c12f8028da7d8dc7babe9f39c0c8886d2bd8f']],
+      ['04.png', [1525871, '043b7bb18eb611bf14d9b708e0e19c2a06fd8e024e18ad713e8a6d6c81839518']],
+      ['05.png', [1662194, '4a8f19114ed82d683b656f27417749b8d986028be1ed86d20a15c52ba65348eb']],
+    ]);
+    const file = files.get(parts[2]);
+    if (!file) return json({ error: 'not_found' }, 404);
+    const [size, expectedHash] = file;
+    if (request.headers.get('content-type') !== 'image/png' || request.headers.get('content-length') !== String(size)) {
+      return json({ error: 'invalid_test_image' }, 400);
+    }
+    const image = await request.arrayBuffer();
+    if (image.byteLength !== size) return json({ error: 'invalid_test_image' }, 400);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', image));
+    if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== expectedHash) {
+      return json({ error: 'invalid_test_image' }, 400);
+    }
+    const key = `photo-test/valiullova/8169909525/${parts[2]}`;
+    await feedsS3Put(env, key, image, 'image/png');
+    return json({ ok: true, url: `https://storage.yandexcloud.net/cantor-feeds/${key}` });
+  }
+
   if (parts.length === 1 && request.method === 'PUT') {
     const body = (await readJson(request)) || {};
     let photoReadyXml;
