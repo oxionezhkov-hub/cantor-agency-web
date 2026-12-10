@@ -28,6 +28,7 @@
     nav a,.top { font-weight:500; text-decoration:none }
     nav a { flex:none; white-space:nowrap; border-radius:10px; color:var(--ink); font-size:14px; padding:8px 12px }
     nav a:hover,nav a:focus-visible { background:#fff0e7; color:var(--red) }
+    nav a[aria-current="location"] { color:white; background:var(--red) }
     section { scroll-margin-top:76px }
     h2 { font-size:clamp(21px,3vw,30px); line-height:1.28; letter-spacing:-.035em; margin:0 0 20px }
     p { margin:12px 0 }
@@ -56,7 +57,7 @@
   </header>
   <nav id="contents" aria-label="Содержание">
     <div>
-      <a href="#receive">Приём страницы</a>
+      <a href="#receive" aria-current="location">Приём страницы</a>
       <a href="#domain">Домен</a>
       <a href="#publish">Публикация</a>
       <a href="#search">Индексация</a>
@@ -154,5 +155,41 @@
   </section>
   <a class="top" href="#start">↑ В начало</a>
 </main>
+<script>
+  const menu = document.querySelector('#contents div');
+  const links = Array.from(menu.querySelectorAll('a'));
+  const sections = links.map(link => document.querySelector(link.hash));
+
+  function updateCurrentSection() {
+    // Match the reading position to the offset used by native anchor navigation.
+    const readingLine = parseFloat(getComputedStyle(sections[0]).scrollMarginTop) + 1;
+    const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+    let index = 0;
+    if (atBottom) {
+      index = sections.length - 1;
+    } else {
+      while (index + 1 < sections.length && sections[index + 1].getBoundingClientRect().top <= readingLine) {
+        index++;
+      }
+    }
+
+    const current = links[index];
+    if (current.hasAttribute('aria-current')) return;
+    menu.querySelector('[aria-current]').removeAttribute('aria-current');
+    current.setAttribute('aria-current', 'location');
+
+    const item = current.getBoundingClientRect();
+    const strip = menu.getBoundingClientRect();
+    if (item.left < strip.left || item.right > strip.right) {
+      menu.scrollLeft += item.left - strip.left - (menu.clientWidth - item.width) / 2;
+    }
+  }
+
+  window.addEventListener('scroll', updateCurrentSection, { passive:true });
+  window.addEventListener('pageshow', updateCurrentSection);
+  window.addEventListener('resize', updateCurrentSection);
+  new ResizeObserver(updateCurrentSection).observe(document.querySelector('main'));
+  updateCurrentSection();
+</script>
 </body>
 </html>
