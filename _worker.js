@@ -15629,32 +15629,102 @@ async function handleFeedsApi(request, env, url) {
   const feed = slug && (await kv.get('feed:' + slug, 'json'));
   if (!feed) return json({ error: 'not_found' }, 404);
 
-  // Temporary delivery test for one Avito listing. The same bytes can be retried safely.
-  if (slug === 'natalya-valiulova-4e0a79' && parts[1] === 'photo-test' && parts.length === 3 && request.method === 'PUT') {
+  // Temporary preview operation for the validated Valiullova photo migration.
+  if (slug === 'natalya-valiulova-4e0a79' && parts[1] === 'photo-migration') {
     if (!feedsPasswordOk(request, env)) return json({ error: 'forbidden' }, 403);
-    if (feedsS3(env)?.bucket !== 'cantor-feeds') return json({ error: 'test_storage_unavailable' }, 503);
-    const files = new Map([
-      ['01.png', [1763277, 'a0658979995ef355bf679bdb7534c6587d75f2dacdfb44d1cc0cbc1d4e9fc0f4']],
-      ['02.png', [1656831, 'd00d074afa934d549ff0033997add87b295486f0b88a5c417343fcd3e5d36788']],
-      ['03.png', [1521795, 'eb451362c9ea25386f9ca29a122c12f8028da7d8dc7babe9f39c0c8886d2bd8f']],
-      ['04.png', [1525871, '043b7bb18eb611bf14d9b708e0e19c2a06fd8e024e18ad713e8a6d6c81839518']],
-      ['05.png', [1662194, '4a8f19114ed82d683b656f27417749b8d986028be1ed86d20a15c52ba65348eb']],
-    ]);
-    const file = files.get(parts[2]);
-    if (!file) return json({ error: 'not_found' }, 404);
-    const [size, expectedHash] = file;
-    if (request.headers.get('content-type') !== 'image/png' || request.headers.get('content-length') !== String(size)) {
-      return json({ error: 'invalid_test_image' }, 400);
+    if (feedsS3(env)?.bucket !== 'cantor-feeds') return json({ error: 'storage_unavailable' }, 503);
+    const digestHex = async (value) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', value))]
+      .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+    if (request.method === 'PUT' && parts.length === 3) {
+      const expectedSizes = new Map([
+        ['043b7bb18eb611bf14d9b708e0e19c2a06fd8e024e18ad713e8a6d6c81839518.png', 1525871],
+        ['0f7ace17c753ad06e3cb492124038a9f4881fdd343cfcb0adcfdde0146c839ad.png', 580231],
+        ['18bb68892561e68e2bb11e31083e076e6ed1738169fb36aaa13060a9f9a9121d.png', 1707824],
+        ['23dc9933da210ddac19a761a06389e0aac431ab4c2547b851c090b769a85702a.png', 2079039],
+        ['268acc8690e4fdf624a292788097ad47bb58419d0197cc87d8e731ebd9fc4747.png', 63189],
+        ['2f902522bca86f0170b50488631363c67e9d338f0a22e2d9184d9b19ac8fc336.png', 582530],
+        ['34e59fcaa4afa4c272b6cea7bab0e524bd17a23d71039f65c5b68f54e581cd6f.png', 131069],
+        ['369a1394d8174bfc7310772b084648145b477bf6b564055e0c66c81a10b0b99c.png', 61532],
+        ['44f4c771d2eeea140eae07b0926cf7ac04c30c792deba453ffbc72f68dcd3ae8.png', 75484],
+        ['4a8f19114ed82d683b656f27417749b8d986028be1ed86d20a15c52ba65348eb.png', 1662194],
+        ['65ee33e5f24496b0e736dba3d081cf65b72e8a684b9a041abb3b8a18a6f20726.png', 682812],
+        ['6965066eaf1b2c7280df5b8ad5ee208231c7c8d61a2b4041352479b67e151cab.png', 503602],
+        ['6eb64480ebab68abe59f3138a0a2cc4b35d900c444377df727f01f431ce171cf.png', 2067092],
+        ['79d9d7fde27f8efac5f9ef627d87b8623c289d123a31d1e8524d9653102663f1.png', 99699],
+        ['7b7e4d8daa157c749615168844d21e02f002a8ab15e88e09bfcf0460e457b8e3.png', 2007716],
+        ['844b6aa27c354fb1572e567c32e30cc8bff7a1fbc4336dbf886cc7e53057fa07.png', 2447198],
+        ['98bf0898dff5e2a9d0228f4526c2ee8fb9d96d84f090a68d818a47f73c23f6a6.png', 2187350],
+        ['a12eb4da3278cd6c12b004661f4443e378afd62a26de5fd5b70fbe71fd6bcf84.png', 1988889],
+        ['a163f35731c673805bd5b1187022862a52e2c49f75175830fa5f786748fb6b6e.png', 2077916],
+        ['b144b64ced6b7ad45c8134d197af366a335a0d884d0e1fb78074c1d7abe0edd6.png', 567916],
+        ['b1b3e3c0ff62d65ba07da8374467d0915113b8842d1d1013b5cd91bf70514516.png', 131099],
+        ['b75194e54a9e009922dca22757e24f49c8f635a7522407b8ab62a77fcd09d2fb.png', 596501],
+        ['c45bdc2376fea5e1eb6a4645e027a8d0fc4045b9a3e7942e1789906df97ba4d3.png', 2264663],
+        ['c83c25aa389242c2c4b54a96c03c7dbade3e16c6929453f5d7c29e94f722037d.png', 1930767],
+        ['d00d074afa934d549ff0033997add87b295486f0b88a5c417343fcd3e5d36788.png', 1656831],
+        ['de75167967c08fa2a0e423527b92a99b48906f5bee22d59c972e7e7f5ee74bc7.png', 2080393],
+        ['e7a36487aac5c023f42928ec3c6685d674415bbfe66168aec15e30e530f7cd6e.png', 56798],
+        ['eb451362c9ea25386f9ca29a122c12f8028da7d8dc7babe9f39c0c8886d2bd8f.png', 1521795],
+        ['f106af4f678425bdf5d115ee22dee3f26a66da7e2d6fdf01d117ac00e24c2970.png', 60946],
+        ['fcf04111ef7cc876ed25e3354c0eb7198f5112ea9a9d0d95da0ee7b3bf57f664.png', 670611],
+      ]);
+      const file = parts[2];
+      const size = expectedSizes.get(file);
+      if (!size) return json({ error: 'not_found' }, 404);
+      if (request.headers.get('content-type') !== 'image/png' || request.headers.get('content-length') !== String(size)) {
+        return json({ error: 'invalid_image_headers' }, 400);
+      }
+      const image = await request.arrayBuffer();
+      if (image.byteLength !== size || await digestHex(image) !== file.slice(0, -4)) {
+        return json({ error: 'invalid_image' }, 400);
+      }
+      const key = `photos/${slug}/${file}`;
+      await feedsS3Put(env, key, image, 'image/png');
+      return json({ ok: true, url: `https://storage.yandexcloud.net/cantor-feeds/${key}` });
     }
-    const image = await request.arrayBuffer();
-    if (image.byteLength !== size) return json({ error: 'invalid_test_image' }, 400);
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', image));
-    if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== expectedHash) {
-      return json({ error: 'invalid_test_image' }, 400);
+
+    if (request.method === 'POST' && parts.length === 2) {
+      const size = 751507;
+      if (request.headers.get('content-length') !== String(size)) return json({ error: 'invalid_manifest' }, 400);
+      const raw = await request.arrayBuffer();
+      if (raw.byteLength !== size || await digestHex(raw) !== 'cea4247a3af34cce1a2a9cf677b84aed9978662717ac5ef2418e14933c4c5bbd') {
+        return json({ error: 'invalid_manifest' }, 400);
+      }
+      const sheetId = '1Q_vl885-ePJJ0OP1VlHWwM7fKsp6EYUeYCtW8e9dEzY';
+      if (feed.sheetId !== sheetId || !feed.tabs.includes('Авито_выгрузка')) {
+        return json({ error: 'unexpected_sheet' }, 409);
+      }
+      const edits = JSON.parse(new TextDecoder().decode(raw));
+      const token = await feedsGoogleToken(env, 'https://www.googleapis.com/auth/spreadsheets');
+      if (!token) return json({ error: 'google_access_unavailable' }, 503);
+      const base = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
+      const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+      const range = encodeURIComponent("'Авито_выгрузка'!B2:M275");
+      const res = await fetch(`${base}/values/${range}?valueRenderOption=FORMATTED_VALUE`, { headers });
+      if (!res.ok) return json({ error: 'sheet_read_failed', status: res.status }, 502);
+      const { values } = await res.json();
+      if (values?.[0]?.[0] !== 'id' || values[0][11] !== 'Images') {
+        return json({ error: 'unexpected_headers' }, 409);
+      }
+      const conflict = edits.filter(({ row, id, old, new: next }) => {
+        const cells = values[row - 2];
+        return String(cells?.[0] ?? '') !== id || ![old, next].includes(cells?.[11]);
+      });
+      if (conflict.length) return json({ error: 'sheet_has_changed', rows: conflict.map(({ row }) => row) }, 409);
+      const pending = edits.filter(({ row, old }) => values[row - 2][11] === old);
+      if (!pending.length) return json({ ok: true, alreadyUpdated: edits.length });
+      const requests = pending.map(({ row, old, new: replacement }) => ({ findReplace: {
+        find: old, replacement, matchEntireCell: true, matchCase: true, searchByRegex: false, includeFormulas: false,
+        range: { sheetId: 302687285, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: 12, endColumnIndex: 13 },
+      } }));
+      const write = await fetch(base + ':batchUpdate', { method: 'POST', headers, body: JSON.stringify({ requests }) });
+      const result = await write.json().catch(() => ({}));
+      if (!write.ok) return json({ error: 'sheet_write_failed', status: write.status, reason: result.error?.status }, 502);
+      const missedRows = pending.filter((_, idx) => result.replies?.[idx]?.findReplace?.occurrencesChanged !== 1)
+        .map(({ row }) => row);
+      return json({ ok: !missedRows.length, updated: pending.length - missedRows.length, missedRows });
     }
-    const key = `photo-test/valiullova/8169909525/${parts[2]}`;
-    await feedsS3Put(env, key, image, 'image/png');
-    return json({ ok: true, url: `https://storage.yandexcloud.net/cantor-feeds/${key}` });
   }
 
   if (parts.length === 1 && request.method === 'PUT') {
