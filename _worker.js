@@ -15994,6 +15994,126 @@ async function handleFeedsApi(request, env, url) {
   const feed = slug && (await kv.get('feed:' + slug, 'json'));
   if (!feed) return json({ error: 'not_found' }, 404);
 
+  // Temporary preview operation for the four validated client photo migrations.
+  if (parts[1] === 'photo-repair' && parts.length === 3 && request.method === 'PUT') {
+    if (!feedsPasswordOk(request, env)) return json({ error: 'forbidden' }, 403);
+    if (feedsS3(env)?.bucket !== 'cantor-feeds') return json({ error: 'storage_unavailable' }, 503);
+    const files = {
+      "galina-simagina-ffebc7": {
+        "083de6aee7bf65aa6a87288c070658a1c2448b846d477ad2fc239effacf941e0.png": 1712841,
+        "14b783bfd6b4ecbac6ed91d7556ec60758539438a7df79154c0fef7657a8111d.png": 1491880,
+        "4369c2b66243874cf0321ae942cf3eb2630306d64442ad87c3d7f1cda6a69ea0.png": 1396111,
+        "481434e20defd855c33e5bd548b9642b1f6015130ba21350d993204bf77202f2.png": 1804322,
+        "57d4e82b276e0ab734a1736c09780451c073b69a9575c66c1c3dcd5d0f7a7b45.png": 1263318,
+        "5ec7c68225ba13d8ef703b8c556d628ebf7bea4939b24e36fe4dc1ce14263427.png": 2660410,
+        "6144210e8e24d9456451e58ec5a26d8c1f37d85abf192f335aa74235a97c9f43.png": 2184210,
+        "63bf79c839d0f1277770216097d23dd1d304a2254f6d0a78b4d99186cf444b2c.png": 1693079,
+        "759d4d2382424235cf35b1e7388a41f6308e4e3ee789483369f28c6b62e456c1.png": 2135385,
+        "762a21d6cc8bc52c20b44a8761d1af3ff931d58ed6f150988f071e5bf12b1fbe.png": 2117655,
+        "852939d4420a6e75d63168fd11df8448f992897c43bb46709801be00b254366c.png": 2846808,
+        "915ccdb4954960327fc547084aedc2ef8abcd00cb8f765f8fc86a804b2e9fec2.png": 1864635,
+        "a142268946837940bc888735f232ed26a32c0344609c6b44f89255f94a1ff537.png": 1915518,
+        "ab87e5467af10c1cbb2129246129551e16d322fb1a94fc1dbc9b4aae24ca08a3.png": 1769478,
+        "adadfafe3f81e49649abb40175e3c70a047ecd3f98a3b8d2640a5b0c3cd8f5a6.png": 1833746,
+        "ba661f5b6b9b2f349165717ee7653b559c90eda72e6c550fc6404f402f852c9c.png": 1454938,
+        "c013d06052521ff767fe016326e0ccbc4db89a430ba205382334b0de77667bb2.png": 1748277,
+        "c172206c123347c7bee5bf6be21de3829cc4f19c822f262b8c7003902f9092a6.png": 1956412,
+        "d75e5c5edf0008cd3ec8aff95540c527d494b971d8be5243926dc4e82d0d760d.png": 2308631,
+        "e3b50391a7845e95a3a7c0e7d77ba9f125f35c9a513dcccbf0b302ce4d5e4250.png": 2171340,
+        "e463196694d1d250ce740e75a3b9905192da8f1ef752acf88c169c65012e36db.png": 3025614,
+        "f2f95eb3a546cc8f870f9c4bba5fa67070cd2070e63f7886cbb474baae77af5a.png": 1544947,
+        "fa708370d0a4114ba0e197fe5601c9a660454ae2555c35f2ba22a9316b3f8c8b.png": 1924266,
+      },
+      "georgiy-topchiyanc-578977": {
+        "028b0721092b2344800910335b4dcbe0febbed6c328bad177668e2abb19bedd8.jpg": 565663,
+        "076df28426aa08e0465e76b24965c36871086af04640943fbc05e6592f04135f.jpg": 336585,
+        "0b2438bad98a028d30fff37efcb245075e614d18194585843eecf40efd64371d.jpg": 1632935,
+        "180ca0d549b8fe3199b11c48828703a4b9e2bb2ac615fcb431c090836ff19e7a.jpg": 638450,
+        "1bf25ac1e1c64fbde7be0dae73be886cf4ff54ba68a49e4abc23429540647c53.jpg": 52960,
+        "1d82fe8f2b76b9902d36c4042898b8b5327b63b744252705f62730958482e6a7.jpg": 115653,
+        "20da631459d91140780b0366b7b99a1bf258214c363468708d79f91d9c0b32bb.jpg": 391404,
+        "272896b8229e0037467a30bc8646ff98658d3bab9a52ac1ae4a2bcf296113885.jpg": 368815,
+        "2744227ccb126d5aca05dc64e5ad5ffc28bf51beeb7c9d0f6f44437f490651e8.jpg": 144875,
+        "34aad0c0d59666885773f949eaec43242ce7e2197ab6c3e4c5575bb276f3fea1.jpg": 504543,
+        "3b602fb3d25dd3f00e80e5534e4326d41c32e61b57d3f0d9c267cbaea621abc3.jpg": 246695,
+        "3f1ebd941d0ba165fb694f6d88c6f9b8b39ac8d1373fc376ca085e6092dcb21c.jpg": 372478,
+        "52a1868430d8547df6f61c9c8fff798c332ec4c4ed6cdb66f242b86f28735c29.jpg": 387863,
+        "624914f67d5d9374d25503a01762f6a1ee85880b4d88be2b1f6cb683b641c0e0.jpg": 652974,
+        "6698fe766d510e6c1ee1f5bab5249ebc46b6efdf4d1f92e831a926a79b9f8e60.jpg": 384041,
+        "684c5874ef8eb122eb072f1a588c81889a859810aa488eff6c005b448b5156cf.jpg": 89536,
+        "6b5990c9c804e9dd9104c4d95e4fb1b01ac662700959abc4386738b0e87380e5.jpg": 441595,
+        "6f86c2d9a175b63e7768f4f8dd446cbaf42f77d5ed12cb3aa6c31ac89c1331ea.png": 177407,
+        "7446cf5f7fdcde45c9c50616ba39326584eba38f6ac554de3e1a2028e86cdfe3.jpg": 697667,
+        "787c25c65eb6887657628a687ba7dcdd4e052e7931b04e7eb8bf4b857d47a1f3.jpg": 186250,
+        "7aa7e2fcdc42a3e58bed7d19c30ba381e6fdb318df24b0b468daeea25728c384.jpg": 232795,
+        "8c8c599a08fd66a15497f7e258b2364b6170abd46b82c66b9163e806de0c1809.jpg": 436252,
+        "a57435d8b4883f0c8481ff23e5ff056b2299fb3c5f3ef82db9a3eb1fe5d3f54b.jpg": 523729,
+        "aac71ff248d2247c31f29eb011e630a13a9147e50157a18b3c29bfd67a8d7abb.jpg": 154889,
+        "ae5eba8861a760f91177e9955764c96d26f5a114cfd79bb2fd7ad1c90dee7e82.jpg": 409238,
+        "b61f2a2b4943e06d5ea944cf2f44cb836fb89903a78d0efb33a3a1fa8b4c0a38.jpg": 477412,
+        "bacc33a613516bc9dfdafa3622701198c1180746547717958f48de68686acc65.jpg": 573136,
+        "be047d4a69079fc67f9801d19bf154f0717f93796ef5a3c66f77de3aa96235b8.jpg": 520638,
+        "c74faa545ff040d798bee91a6cb464158c7d0a61f1f9e1c8f71666d70f750511.jpg": 590022,
+        "c9c63c09d12bd9c024e10a9238aa7dddde577985cd7905e0af22b54b7052ad6c.jpg": 653252,
+        "cb89bbc3676c22a1ae0b237c8f1903d4391b26a7eacadee4ca333da28ccef962.jpg": 645692,
+        "ccc1e81ed6392347ba3c56feb422beec6024c500092a7cb5795ec8da2c1dabd8.jpg": 636579,
+        "d0a35bcc31dcf1217311893093c9eb626b4b5271c4f5c649d006b5e4826aaa27.jpg": 456286,
+        "d0d6111f1b852e6cb26c48de108ea2c515d53ff2cd1eff6954b3b0e612aefbfd.jpg": 66554,
+        "e5baed254f5ad8a196ff88c9c8e9290a6dc1bb8ba8a8ee63d026e759c89f6ea9.jpg": 398766,
+        "eaf94833c4cabb63c5af885aeddf1ec82a2bcc67497a15f68ce1c68410ca5b5a.jpg": 514792,
+        "ebdfead7019cccd6b5216b2ce91db413473d3ac2a9b6162b0903035a0b05fe8b.jpg": 535455,
+        "f216d01c9965f90820f057d4bdeeba98e081ef22aaaf12c5708c836f76ba79b7.jpg": 515931,
+        "f759e76ba4c26dc4366e96a369706c5840a609c5d791291956311fcbf5889f8e.jpg": 446295,
+        "f79e730ba86ac6c073280b7abf47866108f9c60fdec14d0eb3f8d0c4a0bcb0b4.jpg": 439270,
+        "fae026ac1e6ff23f4c65d7b6476044db0000560ee992f06fb392517e6c411e64.jpg": 643778,
+      },
+      "irina-buslenko-1c64ab": {
+        "1c7976d19ada8cb4f7b05ea6ea4c56ac20bb5ea0335b817f6acba9869c211a4a.jpg": 537017,
+        "33cedcd2a23f39aef9a6ffadf88264c0ab4ab6311d9c27580700cd21ca78aecf.jpg": 1273382,
+        "360d82014dbcb5d3de2cf4639834d66e7156e393bcf560de150dd2a67583d326.jpg": 724165,
+        "5a42f82f7d1dcd27c77fcdbaa6ea5642fef2f5b32e42da8b9716f6746b1bcbc9.jpg": 342567,
+        "5de6fbf1fbea1bfeb4a1ebba06a1f6f151d1a233fd5aa54b0868ee65f60b6a8d.jpg": 390136,
+        "6a1ab58178ff4c10e8f1340c51fd2b72e42c8fac48073a6047e8846a3dde9658.jpg": 295887,
+        "98dba5959d004b0f7a917d370e1ea84dd06ba1582f1f202862cd588f962b620a.jpg": 360201,
+        "9de72a579e06b1090d75f9ebf7c48db295458012c85ee7ec5f0a1ff24e76f744.jpg": 141993,
+        "dbe36fa25d4dc6822be14d153bf95bf62ab03c75785d1a86c52cea5eb36865bb.jpg": 647111,
+        "fe5992bad4be7220e877dd1fd8cc5923e1abaabd79608106d9ad907eb5b97e98.jpg": 714912,
+      },
+      "marina-chakova-5a4731": {
+        "00ccede024c0e3781d0ff04e949f0100b012f31b7ae1007cb382c9099dd7c60b.png": 2278974,
+        "01751131c97aa551649b040d072c98f4b78292cf6cef233efe48b6454607f3a5.png": 1936396,
+        "059a41f654b91e17b98f7317e7714de178b1f17a3e3c24232e7892bf2efd105a.png": 2262278,
+        "0b06f38f8dc5eb62f68f94a42ed4f440cf372e81c4b6cfa431c35454125add2a.png": 1300315,
+        "140c045e0e5614120cb811c1a4addf7dca2e26ceeb94054d9d591976582c606d.png": 1395309,
+        "30d3a1ad9b2600f6b68ce1c0d471ff09aec96b83f7b84eacbf4d5a9165fdf001.png": 1158418,
+        "37bc46041d3db34be120c1d7708005d3b7230ab07dd5e876d7be78bac85f57a3.png": 1155743,
+        "459b34ee656bc95faf35e478e1b12ec65d7560ae9757333eea13d73829695350.png": 1163985,
+        "6219719c90dd1e713fde85db6ba83f568c709f8bea1c9199744d34bf543c88a1.png": 1795358,
+        "65ca30971cf0441bd050980a1a5aa930670becde88eeb9f97618d77edacd0237.png": 2479845,
+        "8e2babf6f943b2ada40d9b483047857305f3c0c7ae21e2ddbca7d806ce540a18.png": 1152695,
+        "925aff6ccc6f9e73a0e9d16db754e4b3c5c7d7d6ee1860818e8d0c4085bf8dd1.png": 2617247,
+        "9ac168790623eca03fbf6ac87118ba1ecde53ae3e546d46954dbdff9f7ee5427.png": 2215386,
+        "a4c2a81ec2d5d16c06b1655dfa661d3f5a82ebdcd298f25e5fe675389962924b.png": 1565189,
+        "c7955205eb96e484d22bfff5c0aef40990d709e7200b79fe055d526956839b14.png": 2355970,
+        "c968944a97129debd999bf94ca9558f29923912f19d0ba979667e060ed150f82.png": 1617053,
+      },
+    };
+    const file = parts[2];
+    const size = Object.hasOwn(files, slug) && Object.hasOwn(files[slug], file) ? files[slug][file] : 0;
+    if (!size) return json({ error: 'not_found' }, 404);
+    const contentType = file.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    if (request.headers.get('content-type') !== contentType || request.headers.get('content-length') !== String(size)) {
+      return json({ error: 'invalid_image_headers' }, 400);
+    }
+    const image = await request.arrayBuffer();
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', image))]
+      .map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (image.byteLength !== size || hash !== file.split('.')[0]) return json({ error: 'invalid_image' }, 400);
+    const key = `photos/${slug}/${file}`;
+    await feedsS3Put(env, key, image, contentType);
+    return json({ ok: true, url: `https://storage.yandexcloud.net/cantor-feeds/${key}` });
+  }
+
   if (parts.length === 1 && request.method === 'PUT') {
     const body = (await readJson(request)) || {};
     let photoReadyXml;
