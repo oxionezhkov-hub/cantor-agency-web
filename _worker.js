@@ -3358,6 +3358,7 @@ async function handleDashboardApi(request, env, url, ctx) {
       briefUrl: existing.briefUrl || null,
       staffUrl: existing.staffUrl || null, // ссылка Авито «доступ для сотрудников» — вход команды в кабинет клиента
       avitoProfileUrl: existing.avitoProfileUrl || null,
+      avitoProfileCheckedAt: existing.avitoProfileCheckedAt || 0,
       // Linked, but kept out of «Подтянуть» for now (the tracker's «Кабинеты Авито» checkbox).
       ...(existing.avitoPullOff ? { avitoPullOff: true } : {}),
       // Inactive clients sink to the bottom of the Projects/Analytics lists and are left out of
@@ -4153,6 +4154,28 @@ function avitoPullIdle(pull) {
     ((pull.status === 'running' && pull.pending?.length) || avitoPullDueIds(pull).length));
 }
 
+async function refreshProjectAvitoProfile(env, project, account) {
+  const now = Date.now();
+  if (project.avitoProfileUrl && now - (project.avitoProfileCheckedAt || 0) < 12 * 60 * 60 * 1000) return false;
+  try {
+    const self = await fetchAvitoSelf(await avitoGetToken(env, account));
+    const url = new URL(self?.profile_url);
+    if (url.protocol !== 'https:' || !['avito.ru', 'www.avito.ru'].includes(url.hostname) || url.username || url.password) return false;
+    const profileUrl = url.href;
+    const kv = env.AGENCY_DASHBOARD_KV;
+    const key = `project:${project.id}`;
+    const fresh = await kv.get(key, 'json');
+    if (!fresh || fresh.avitoAccountId !== account.id || fresh.avitoProfileCheckedAt > now) return false;
+    const changed = fresh.avitoProfileUrl !== profileUrl;
+    // Keep an independently configured link. A copy of the previous Avito URL follows the cabinet.
+    if (fresh.profileUrl && fresh.profileUrl === fresh.avitoProfileUrl) fresh.profileUrl = profileUrl;
+    await kv.put(key, JSON.stringify({ ...fresh, avitoProfileUrl: profileUrl, avitoProfileCheckedAt: now }));
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
 async function processAvitoPull(env, date, budgetMs = AVITO_PULL_BUDGET_MS) {
   const kv = env.AGENCY_DASHBOARD_KV;
   const pull = await kv.get(`avitoPull:${date}`, 'json');
@@ -4192,17 +4215,7 @@ async function processAvitoPull(env, date, budgetMs = AVITO_PULL_BUDGET_MS) {
       else {
         try { result = { linked: true, ...(await fetchAvitoDaySummary(env, account, date)) }; }
         catch (e) { result = { linked: true, errors: [String(e && e.message)] }; }
-        // The cabinet's public Avito profile, for the client card in Avito Tasks — read once.
-        if (!project.avitoProfileUrl) {
-          try {
-            const self = await fetchAvitoSelf(await avitoGetToken(env, account));
-            if (self && isValidHttpUrl(self.profile_url)) {
-              const fresh = (await kv.get(`project:${projectId}`, 'json')) || project;
-              await kv.put(`project:${projectId}`, JSON.stringify({ ...fresh, avitoProfileUrl: String(self.profile_url).slice(0, 500) }));
-              profilesFound = true;
-            }
-          } catch (e) { /* no profile link this time; tried again on the next pull */ }
-        }
+        if (await refreshProjectAvitoProfile(env, project, account)) profilesFound = true;
       }
       const previous = pull.results[projectId];
       if (result.linked && previous?.linked) {

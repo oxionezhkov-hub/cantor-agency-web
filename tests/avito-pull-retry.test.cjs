@@ -86,3 +86,25 @@ test('automatic retries skip disabled cabinets and failures other than a stats 4
   assert.equal(s.records[pullKey].results.complete.errors[0], 'Статистика v2: avito_403');
   assert.equal(s.records[pullKey].results.limited.linked, false);
 });
+
+test('cached Avito links follow the linked cabinet and a distinct custom link is preserved', async () => {
+  const s = setup();
+  const old = 'https://www.avito.ru/user/old/profile';
+  const official = 'https://www.avito.ru/user/new/profile';
+  const custom = 'https://www.avito.ru/brands/custom';
+  Object.assign(s.records['project:limited'], { profileUrl: old, avitoProfileUrl: old });
+  Object.assign(s.records['project:complete'], { profileUrl: custom, avitoProfileUrl: old });
+  s.context.official = official;
+  s.run(`avitoGetToken = async () => 'token'; fetchAvitoSelf = async () => ({ profile_url: official })`);
+  for (const id of ['limited', 'complete']) {
+    assert.equal(await s.run(`kv.get('project:${id}', 'json').then(async p =>
+      refreshProjectAvitoProfile(env, p, await kv.get('account:' + p.avitoAccountId, 'json')))`), true);
+  }
+  assert.equal(s.records['project:limited'].profileUrl, official);
+  assert.equal(s.records['project:complete'].profileUrl, custom);
+  assert.equal(s.records['project:complete'].avitoProfileUrl, official);
+  s.context.official = old;
+  assert.equal(await s.run(`kv.get('project:limited').then(p =>
+    refreshProjectAvitoProfile(env, p, { id: 'one' }))`), false);
+  assert.equal(s.records['project:limited'].profileUrl, official);
+});
