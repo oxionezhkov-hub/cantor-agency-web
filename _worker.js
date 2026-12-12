@@ -5991,6 +5991,7 @@ const BOT_EXTRACT_SYSTEM = [
   'Пополнение баланса/аванса на Авито — всегда дело клиента: задач на пополнение не заводи, кто бы о нём ни писал.',
   'Вопрос руководителя или команды на обсуждение или уточнение («есть смысл увеличить лимит?», «какие будут ближайшие действия?», «@oleg рассылку согласовываем с клиентом или сами решаем?») — не задача, даже если кого-то тегнули:',
   'задача только если кого-то прямо просят что-то сделать. Ответ команды «взяли в работу», напоминание клиенту о встрече — тоже не задачи.',
+  'Сообщение команды о сделанном («разработала серии для кабинета», «отправили отчёт»), в том числе подпись к файлу с @упоминанием, не создаёт задачу. Если дальше есть явная новая просьба, бери только её.',
   'Если КМ пересылает в рабочий чат ответ или правки клиента по работе, по которой уже есть открытая задача (тексты, фото, отзывы),',
   '— это update к этой задаче, а не новые задачи; не дроби одно сообщение на несколько задач по одной работе. Упоминание уже',
   'поставленной задачи («стоит задача у Кати на создание объявления») — тоже не новая задача.',
@@ -6078,7 +6079,7 @@ async function botProcessQueue(env) {
           assignee: it.tags.length === 1 ? `@${it.tags[0]}` : null, due: botExplicitDue(it.text) || botExplicitDue(e.text),
         })), listCtx);
         handled.add(e.id);
-      } else if (BOT_DONE_REPORT_RE.test(String(e.text || '').trim()) && !/\?/.test(e.text)) {
+      } else if (botIsDoneReport(e.text)) {
         await botCloseByReport(env, listCtx, e);
       }
     }
@@ -6242,10 +6243,27 @@ function botIsClientReport(src) {
 }
 // A request in a team message: someone is tagged, asked politely, or told to do something.
 const BOT_ASK_RE = /@\w|(^|[^а-яё])кто[^?]{0,30}(бер|возьм|займ|сдела)|(^|[^а-яё])(можешь|можете|сможешь|сможете|пожалуйста|прошу|просьба|нужно|надо|необходимо|давай|давайте|сделай|сделайте|проверь|проверьте|посмотри|посмотрите|глянь|гляньте|поставь|поставьте|добавь|добавьте|поправь|поправьте|исправь|исправьте|загрузи|загрузите|отправь|отправьте|напиши|напишите|подготовь|подготовьте|узнай|узнайте|уточни|уточните|возьми|возьмите|займись|займитесь)([^а-яё]|$)/i;
-// «Сделали…», «Запустили…», «Готово…» at the start of a team message: a report that something is done.
-const BOT_DONE_REPORT_RE = /^(?:@\w+[\s,]*)*(?:[а-яё]+[\s,]+)?(сделали|сделал[а]?|сделано|запустили|запустил[а]?|разместили|разместил[а]?|поправили|поправил[а]?|исправили|исправил[а]?|загрузили|загрузил[а]?|выложили|отправили|отправил[а]?|обновили|обновил[а]?|подключили|настроили|заменили|удалили|отключили|подняли|снизили|готово|выполнено)([^а-яё]|$)/i;
+// Past-tense reports also occur in media captions and after a greeting or mention.
+const BOT_DONE_REPORT_RE = /^(?:[а-яё]+\s+){0,4}?(?<verb>(?:сдела|запусти|размести|опубликова|поправи|исправи|поменя|загрузи|выложи|отправи|обнови|подключи|настрои|замени|удали|отключи|подня|снизи|разработа|подготови|созда|собра|пересобра|провери|добави|заверши|закры|согласова|сверста|выполни|переда|посла|написа|оплати)л[аио]?|вн[её]с(?:ла|ли)?|(?:сдела|выполне|разработа|подготовле|отправле|исправле|обновле|согласова|опубликова|заверше)н[оыа]|готов[оыа])([^а-яё]|$)/i;
 // The same, without «@someone»: what turns a question into a request («можешь поправить фото?»).
 const BOT_REQUEST_RE = new RegExp(BOT_ASK_RE.source.replace(/^@\\w\|/, ''), 'i');
+const BOT_REPORT_NEXT_RE = /(^|[^а-яё])остал(?:ось|ись)([^а-яё]|$)/i;
+function botIsDoneReport(raw, taskText) {
+  const text = String(raw || '').replace(/\[(?:фото|видео|голосовое|кружок|файл|стикер)(?:\s[^\]\n]*)?\]/gi, ' ')
+    .replace(/@\w+/g, ' ');
+  const isRequest = (part) => BOT_REQUEST_RE.test(part) || BOT_SELF_COMMIT_RE.test(part) || BOT_REPORT_NEXT_RE.test(part) || part.includes('?');
+  const clauses = text.split(/(?<=[.!?;,])|\n/);
+  const done = clauses.flatMap((part) => {
+    const match = BOT_DONE_REPORT_RE.exec(part.replace(/^[^а-яёa-z]+/i, ''));
+    return match && !isRequest(part) && !/(^|\s)(?:не|если|когда|чтобы|бы|ли)(?=\s)/i.test(match[0]) ? [match.groups.verb] : [];
+  });
+  if (!done.length) return false;
+  if (!isRequest(text)) return true;
+  // Mixed messages may still contain a new request. Reject a task that merely repeats a completed action.
+  const [action] = botTaskStems(taskText || '');
+  return Boolean(action && done.some((verb) => botTaskStems(verb).has(action)) &&
+    !clauses.some((part) => isRequest(part) && botTaskStems(part).has(action)));
+}
 // Why a message the AI read a task from is not work for the team — or null when it is. Shared by new
 // messages and by the one-time sweep of tasks made before these rules.
 function botNotTeamTaskReason(chatRec, src, taskText) {
@@ -6259,7 +6277,7 @@ function botNotTeamTaskReason(chatRec, src, taskText) {
   if (!src.team) return null;
   // «Сделали днем рассылку на 2000 руб, рассчитываем на 8-10 контактов» — a report of done work
   // (botCloseByReport closes the task it reports), not a new task.
-  if (BOT_DONE_REPORT_RE.test(text) && !/\?/.test(text) && !BOT_REQUEST_RE.test(text)) return 'отчёт о сделанном';
+  if (botIsDoneReport(text, taskText)) return 'отчёт о сделанном';
   // «Тексты взяли в работу, спасибо» — our answer to a request, not a new one.
   if (text.length < 160 && !text.includes('?') && /(^|[^а-яё])(взял[аи]?|берём|берем|приняли|принято|получили) (в работу|тексты|фото|материалы|информацию)|(^|[^а-яё])(взял[аи]?|приняли) в работу/i.test(text)) return 'команда подтвердила, что взяла в работу';
   // «Напоминаем о встрече сегодня в 9:30» — the reminder is the work, and it's done.
@@ -6301,6 +6319,27 @@ async function botClientOwners(kv) {
   BOT_OWNERS = { at: Date.now(), map };
   return map;
 }
+
+function botTaskNotificationSource(ctx, src) {
+  const chat = ctx.chatRec.title || ctx.topic.name || 'Telegram';
+  const topic = ctx.chatRec.isForum && ctx.topic.name !== chat ? ctx.topic.name : null;
+  const excerpt = String(src.text || '').replace(/\s+/g, ' ').trim();
+  return {
+    location: topic ? `${chat} → ${topic}` : chat,
+    author: src.from || '',
+    sentAt: src.t ? `${botFmtDate(src.t)} МСК` : '',
+    excerpt: excerpt.length > 300 ? `${excerpt.slice(0, 299)}…` : excerpt,
+    link: botMessageLink(ctx.chatRec.id, ctx.chatRec.isForum ? ctx.threadId : null, src.id),
+  };
+}
+
+function botTaskNotificationSourceHtml(source) {
+  return [`<b>Источник:</b> ${escapeHtml(source.location)}`,
+    [source.author, source.sentAt].filter(Boolean).map(escapeHtml).join(' · '),
+    source.excerpt ? `<i>«${escapeHtml(source.excerpt)}»</i>` : '',
+    source.link ? `<a href="${escapeHtml(source.link)}">Открыть сообщение в Telegram</a>` : '',
+  ].filter(Boolean).join('\n');
+}
 async function botApplyEvents(env, events, ctx) {
   const kv = env.AGENCY_DASHBOARD_KV;
   const byMsg = new Map(ctx.fresh.map((e) => [e.id, e]));
@@ -6316,8 +6355,8 @@ async function botApplyEvents(env, events, ctx) {
     // A deadline only when the message names one: the model sometimes puts the message's own time there,
     // which then reads as «due in a minute» and makes the task urgent.
     const dueMs = ev.fromList ? botParseMskDateTime(ev.due) : src && BOT_DUE_HINT_RE.test(String(src.text || '')) ? botParseMskDateTime(ev.due) : null;
-    if (ev.type === 'new_task' && ev.text && !ev.fromList && botNotTeamTaskReason(ctx.chatRec, src, ev.text)) continue;
     if (ev.type === 'new_task' && ev.text) {
+      if (!src || (ev.fromList ? botIsDoneReport(ev.detail || ev.text) : botNotTeamTaskReason(ctx.chatRec, src, ev.text))) continue;
       // The same request often comes twice: the client asks in their chat and the manager passes it
       // on in the work chat, or two messages in a row repeat it — the AI then proposes it again.
       // A task of the same client with (nearly) the same words, still open, is the same task: the
@@ -6332,17 +6371,17 @@ async function botApplyEvents(env, events, ctx) {
         touched.push(twin.id);
         continue;
       }
-      const msgId = src ? src.id : ctx.fresh[ctx.fresh.length - 1].id;
+      const msgId = src.id;
       const id = `bot${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
       const task = {
         id,
         text: String(ev.text).slice(0, 300),
         // The message the task came from, as the description: who asked and in what words.
-        note: src && src.text ? `${src.from}: «${String(ev.detail || src.text).slice(0, 1500)}»` : '',
+        note: src.text ? `${src.from}: «${String(ev.detail || src.text).slice(0, 1500)}»` : '',
         status: 'open',
         owner: null,
         assigneeId: null,
-        priority: botTaskPriority(ev.priority, ev.priorityText || (src && src.text), dueMs),
+        priority: botTaskPriority(ev.priority, ev.priorityText || src.text, dueMs),
         // A deadline the message names is the task's deadline («крайний срок 21.10 18:00»).
         due: dueMs ? botIsoMsk(dueMs) : null,
         suggestedDue: dueMs ? botIsoMsk(dueMs) : null,
@@ -6354,8 +6393,8 @@ async function botApplyEvents(env, events, ctx) {
         threadId: Number(ctx.threadId),
         msgId,
         link: botMessageLink(ctx.chatRec.id, ctx.chatRec.isForum ? ctx.threadId : null, msgId),
-        author: src ? src.from : null,
-        startedAt: src ? new Date(src.t).toISOString() : nowIso,
+        author: src.from || null,
+        startedAt: src.t ? new Date(src.t).toISOString() : nowIso,
         notified: {},
         activity: [{ t: Date.now(), by: 'Бот', what: 'нашёл задачу в чате' }],
         createdAt: nowIso,
@@ -6421,8 +6460,9 @@ async function botApplyEvents(env, events, ctx) {
     const who = users.find((u) => u.id === task.assigneeId);
     if (!who || (src && atMatchUser(src.from, users) === who)) continue;
     const projectName = task.projectId && ctx.projectsById && ctx.projectsById[task.projectId] ? ctx.projectsById[task.projectId].name : task.topicName;
-    await atNotify(env, ctx.team, [who.id], { kind: 'assigned', taskId: task.id, text: `Бот записал на вас задачу из чата: ${task.text}`, by: 'Бот' }, {
-      text: `🤖 <b>Задача на вас из чата</b>${src ? ` (от ${escapeHtml(src.from)})` : ''}\n${atTgTaskBlock(task, projectName)}`,
+    const source = botTaskNotificationSource(ctx, src);
+    await atNotify(env, ctx.team, [who.id], { kind: 'assigned', taskId: task.id, text: `Бот записал на вас задачу из чата: ${task.text}`, by: 'Бот', source }, {
+      text: `🤖 <b>Задача на вас из чата</b>\n${atTgTaskBlock({ ...task, note: '' }, projectName)}\n\n${botTaskNotificationSourceHtml(source)}`,
       extra: { ...atTgButtons(task, true), disable_notification: true },
     });
   }
@@ -6435,9 +6475,9 @@ async function botApplyEvents(env, events, ctx) {
     if (!to.length) continue;
     const what = { done: 'сделана', informed: 'закрыта — клиенту сообщили', cancelled: 'отменена — больше не нужна' }[status];
     const projectName = task.projectId && ctx.projectsById && ctx.projectsById[task.projectId] ? ctx.projectsById[task.projectId].name : task.topicName;
-    const quote = src ? `\n<i>${escapeHtml(src.from || '')}: «${escapeHtml(String(src.text).slice(0, 200))}»</i>` : '';
-    await atNotify(env, ctx.team, to, { kind: 'edited', taskId: task.id, text: `Бот по переписке: задача ${what} — ${task.text}`, by: 'Бот' }, {
-      text: `🤖 <b>Задача ${what}</b> — бот понял это из чата. Если ошибся, верните статус в трекере.\n${atTgTaskBlock(task, projectName)}${quote}`,
+    const source = botTaskNotificationSource(ctx, src);
+    await atNotify(env, ctx.team, to, { kind: 'edited', taskId: task.id, text: `Бот по переписке: задача ${what} — ${task.text}`, by: 'Бот', source }, {
+      text: `🤖 <b>Задача ${what}</b> — бот понял это из чата. Если ошибся, верните статус в трекере.\n${atTgTaskBlock({ ...task, note: '' }, projectName)}\n\n${botTaskNotificationSourceHtml(source)}`,
       extra: { reply_markup: { inline_keyboard: [atOpenTaskRow(task.id)] }, disable_notification: true },
     });
   }
@@ -7773,7 +7813,8 @@ async function atNotify(env, team, userIds, n, tg) {
     if (!user) continue;
     const key = `at:notif:${uid}`;
     const list = (await kv.get(key, 'json')) || [];
-    list.unshift({ id: atRandom(8), t: Date.now(), kind: n.kind, taskId: n.taskId || null, ref: n.ref || null, text: String(n.text || '').slice(0, 400), by: n.by || null, read: false });
+    list.unshift({ id: atRandom(8), t: Date.now(), kind: n.kind, taskId: n.taskId || null, ref: n.ref || null, text: String(n.text || '').slice(0, 400), by: n.by || null, read: false,
+      ...(n.source ? { source: n.source } : {}) });
     await kv.put(key, JSON.stringify(list.slice(0, AT_NOTIF_KEEP)));
     if (tg && user.tgId) await botSend(env, user.tgId, tg.text, tg.extra || {});
   }
