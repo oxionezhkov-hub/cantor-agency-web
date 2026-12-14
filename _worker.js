@@ -1386,6 +1386,22 @@ async function fetchAvitoAutoloadReport(env, account, reportId, options = {}) {
     return result(String(err.message || err), err.retryAt || Date.now() + 60000);
   }
 }
+function avitoAutoloadStartError(status, body) {
+  let detail = body.trim();
+  try {
+    const data = JSON.parse(detail);
+    const message = data?.error?.message || data?.message || data?.error;
+    if (typeof message === 'string') detail = message.trim();
+  } catch {
+    // Avito can also send a plain-text error.
+  }
+  const reason = detail ? ` ${detail.slice(0, 200)}` : '';
+  const error = `Авито не запустил загрузку (${status}).${reason}`;
+  if (status === 403) return `${error} Проверьте, включена ли автозагрузка в кабинете Авито.`;
+  if (status === 429) return `${error} Запускать автозагрузку вручную можно не чаще раза в час.`;
+  return error;
+}
+
 async function fetchAutoloadProfileCached(env, account, token) {
   const key = `autoload-profile:${account.id}`;
   const cached = await env.AVITO_KV.get(key, 'json');
@@ -16083,7 +16099,7 @@ async function handleFeedsApi(request, env, url) {
       const { token } = await feedsAvitoAccount(env, feed);
       const res = await avitoRequest(token, '/autoload/v1/upload', { method: 'POST' });
       const text = await res.text();
-      if (!res.ok) return json({ error: `Авито не запустил загрузку (${res.status}). Обновлять можно не чаще раза в час. ${text.slice(0, 200)}` }, 400);
+      if (!res.ok) return json({ error: avitoAutoloadStartError(res.status, text) }, 400);
       await log({ act: 'Отправил XML в Авито', name: feed.name, slug, acc: [feed.avitoAccountId] });
       return json({ ok: true });
     } catch (err) {
@@ -16639,7 +16655,7 @@ async function handleExtraFeedsApi(request, env, url, ctx) {
       const { token } = await extraAvitoAccount(env, feed);
       const res = await avitoRequest(token, '/autoload/v1/upload', { method: 'POST' });
       const text = await res.text();
-      if (!res.ok) return json({ error: `Авито не запустил загрузку (${res.status}). Обновлять можно не чаще раза в час. ${text.slice(0, 200)}` }, 400);
+      if (!res.ok) return json({ error: avitoAutoloadStartError(res.status, text) }, 400);
       await extraLog(env, extraWho(await extraBody(request)), { act: 'Отправил XML в Авито', name: feed.name, slug, acc: [feed.avitoAccountId] });
       return json({ ok: true });
     } catch (err) {
