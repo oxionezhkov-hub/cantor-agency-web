@@ -14,6 +14,17 @@ function setup(responses=[]){
 const ok=v=>Response.json(v);
 const upload=id=>ok({upload_id:id,status:'finished'});
 const page=(n,pages)=>ok({items:Array.from({length:n},(_,i)=>({ad_id:String(i),section:{slug:'success'},messages:i===0?[{type:'error',title:'Photo unavailable'}]:[]})),meta:{pages}});
+test('manual upload distinguishes a forbidden start from the hourly limit', () => {
+ const c = setup();
+ const format = vm.runInContext('avitoAutoloadStartError', c);
+ const forbidden = format(403, '{"error":{"message":"Запуск выгрузки недоступен"}}');
+ assert.match(forbidden, /Запуск выгрузки недоступен/);
+ assert.match(forbidden, /включена ли автозагрузка/);
+ assert.doesNotMatch(forbidden, /раза в час/);
+ assert.match(format(429, ''), /раза в час/);
+ assert.equal(format(503, 'Сервис временно недоступен'), 'Авито не запустил загрузку (503). Сервис временно недоступен');
+});
+
 test('two calls continue pagination and reuse a completed report',async()=>{
  const c=setup([upload('a'),page(50,2),upload('a'),page(3,2)]);
  let r=await c.run();assert.equal(r.summary.complete,false);assert.equal(r.items.length,50);assert.equal(r.items[0].problem,true);
