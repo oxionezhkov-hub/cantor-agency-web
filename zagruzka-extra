@@ -594,7 +594,6 @@ async function openReport(slug) {
     if (reportBusy || session !== reportSession || !$('#repBody')) return;
     clearTimeout(reportTimer); reportBusy = true;
     $('#repRe').disabled = true;
-    if ($('#repCsv')) $('#repCsv').disabled = true;
     const r = await api(`${API}/${slug}/report${force ? '?refresh=1' : ''}`);
     reportBusy = false;
     if (session !== reportSession || !$('#repBody')) return;
@@ -611,10 +610,11 @@ async function openReport(slug) {
   };
   $('#repRe').onclick = () => { if ($('#repBody')) $('#repBody').innerHTML = '<div class="note">Запрашиваю отчёт…</div>'; loadRep(true); };
   $('#repCsv').onclick = () => {
-    const d = R[slug]; if (!d) return;
+    const d = R[slug]; if (!d?.problems?.length) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([reportCsv(d.problems || [])], { type: 'text/csv;charset=utf-8' }));
-    a.download = `oshibki_${f.slug}_${d.summary.reportId || 'last'}.csv`; document.body.appendChild(a); a.click();
+    const partial = d.summary.complete ? '' : '_partial';
+    a.download = `oshibki_${f.slug}_${d.summary.reportId || 'last'}${partial}.csv`; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
   loadRep();
@@ -637,7 +637,11 @@ function paintReport(slug) {
     const where = href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(it.adId || it.avitoId || 'объявление')}</a>` : esc(it.adId || it.avitoId || '');
     (ms.length ? ms : [{ text: it.section }]).forEach((m) => items.push({ kind: bad.length ? 'err' : 'warn', msg: m.text || it.section || 'Проблема', where }));
   });
-  if ($('#repCsv')) $('#repCsv').disabled = !(d.problems || []).length || !s.complete;
+  const csv = $('#repCsv');
+  if (csv) {
+    csv.disabled = !items.length;
+    csv.textContent = s.complete || csv.disabled ? 'Скачать ошибки' : 'Скачать загруженные ошибки';
+  }
   $('#repBody').innerHTML = `${srcBox}
     ${s.warning ? `<div class="warn-box">${esc(s.warning)}</div>` : ''}
     ${s.processingReportId != null ? `<div class="warn-box">Авито обрабатывает загрузку №${esc(String(s.processingReportId))}. Ниже последний завершённый отчёт.</div>` : ''}
