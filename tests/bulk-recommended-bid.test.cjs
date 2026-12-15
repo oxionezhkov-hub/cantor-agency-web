@@ -41,6 +41,32 @@ test('unavailable or unsafe recommendations never write configuration',async()=>
   assert.equal(r.changed,0);assert.equal(r.skipped.length,1);assert.equal(s.puts.length,0);assert.equal(s.jobs.length,0);
  }
 });
+test('skipped recommendations distinguish a missing scale, temporary failure and an empty recommendation',async()=>{
+ for(const [state,reason] of [
+  [{},'Шкала ставок ещё не загружена'],
+  [{bidsTemp:true},'Авито временно не отдал шкалу ставок'],
+  [{scale:[[1200,0]]},'В шкале Авито нет рекомендованной ставки'],
+ ]){
+  const s=setup();s.records['mbids:state:a'].items[101]=state;
+  const r=await s.update({bid:{recommended:true}},['a:101']);
+  assert.equal(r.skipped[0].reason,reason);
+  assert.equal(s.puts.length,0);
+ }
+});
+test('a 429 while loading a scale returns without retrying or replacing the saved recommendation',async()=>{
+ const s=setup();
+ s.c.attempts=0;
+ s.c.saved={recPenny:2700,bidsAt:123};
+ const result=await vm.runInContext(`
+  avitoRequest=async()=>{attempts++;return new Response('{}',{status:429});};
+  mbidsLoadBids('token','101',saved)
+ `,s.c);
+ assert.equal(result,'rate-limited');
+ assert.equal(s.c.attempts,1);
+ assert.equal(s.c.saved.bidsTemp,true);
+ assert.equal(s.c.saved.recPenny,2700);
+ assert.equal(s.c.saved.bidsAt,123);
+});
 test('same listing IDs in different accounts use their own recommendations',async()=>{
  const s=setup();s.records['mbids:cfg:b']={items:{101:{bid:40,on:false}}};s.records['mbids:state:b']={items:{101:s.scale(8100)}};
  const r=await s.update({bid:{recommended:true}},['a:101','b:101']);

@@ -14173,9 +14173,8 @@ async function mbidsCatalog(env, account, force) {
   return out;
 }
 
-// Шкала ставок объявления (GET /cpxpromo/1/getBids) → st. Авито часто отвечает 429 (слишком много запросов)
-// или 5xx — это временно: пробуем ещё пару раз с паузой, а если не вышло, не ставим bidsAt, чтобы следующий
-// тик cron (через 10 минут) спросил снова, а не через час. Старая шкала, если была, остаётся в силе.
+// При 429 ждём следующего прохода. При 5xx допускаем короткие повторы.
+// Старая шкала сохраняется, а bidsAt при временных ошибках не обновляется.
 async function mbidsLoadBids(token, id, st) {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, 1500 * attempt));
@@ -14191,6 +14190,7 @@ async function mbidsLoadBids(token, id, st) {
       if (res.status === 401 || res.status === 403) { st.bidsError = MBIDS_REASONS.auth; st.bidsTemp = false; st.bidsAt = Date.now(); return false; }
       if (res.status === 400 || res.status === 404) { st.unavailable = true; st.bidsError = `${MBIDS_REASONS.unavailable}: ${text.slice(0, 120)}`; st.bidsTemp = false; st.bidsAt = Date.now(); return false; }
       st.bidsError = `Авито не ответил (${res.status})`;
+      if (res.status === 429) { st.bidsTemp = true; return 'rate-limited'; }
     } catch (e) { st.bidsError = `Авито не ответил: ${String(e.message).slice(0, 100)}`; }
     st.bidsTemp = true;
   }
@@ -14430,15 +14430,16 @@ async function mbidsProcess(env, accountId, { ids = null, force = false, budgetM
   queue.sort((a, b) => rank(a) - rank(b) || ((state.items[a] || {}).checkedAt || 0) - ((state.items[b] || {}).checkedAt || 0));
   let processed = 0;
   let refused = 0; // подряд временных отказов Авито на getBids
+  let rateLimited = false;
   const one = async (id) => {
     const c = { ...cfg.items[id], id };
     const st = { ...(state.items[id] || {}) };
     // Снятое с публикации объявление получит «Объявление не активно» и без шкалы — не тратим на него запрос.
     const transition = c.on && (mbidsOutsideSchedule(c, mbidsMsk()) || st.promotionStopped && st.basePenny != null);
     if (!transition && (c.on || force) && !(active && !active.has(String(id)))) {
-      // Авито подряд отвечает 429 — дальше в этом тике шкалы не спрашиваем (только хуже), старые остаются.
-      if ((force || !st.bidsAt || Date.now() - st.bidsAt > MBIDS_BIDS_TTL_MS) && refused < 5) {
-        await mbidsLoadBids(token, id, st);
+      if (!rateLimited && refused < 5 && (force || !st.bidsAt || Date.now() - st.bidsAt > MBIDS_BIDS_TTL_MS)) {
+        const result = await mbidsLoadBids(token, id, st);
+        if (result === 'rate-limited') rateLimited = true;
         refused = st.bidsTemp ? refused + 1 : 0;
       }
     }
@@ -14662,7 +14663,7 @@ async function handleMbidsRoutes(request, env, url, ctx, who) {
           if (!minToken) return null;
         }
         const fresh = {};
-        await mbidsLoadBids(minToken, id, fresh);
+        if (await mbidsLoadBids(minToken, id, fresh) === 'rate-limited') minToken = false;
         return fresh.minPromoPenny ?? null;
       };
       for (const id of ids) {
@@ -14674,7 +14675,11 @@ async function handleMbidsRoutes(request, env, url, ctx, who) {
           const min = source && Number(source.minPromoPenny);
           const max = source && Number(source.maxPenny);
           if (!Number.isFinite(recommendation) || recommendation <= 0) {
-            skipped.push({ key: `${acc}:${id}`, reason: 'Авито не прислал рекомендованную ставку; объявление не изменено' });
+            let reason = 'Шкала ставок ещё не загружена';
+            if (source?.bidsTemp) reason = 'Авито временно не отдал шкалу ставок';
+            else if (source?.scale?.length) reason = 'В шкале Авито нет рекомендованной ставки';
+            else if (source?.unavailable) reason = 'Не удалось получить шкалу ставок для объявления';
+            skipped.push({ key: `${acc}:${id}`, reason });
             continue;
           }
           const rubles = Math.ceil(recommendation / 100);

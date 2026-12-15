@@ -1341,7 +1341,11 @@ function openBulk() {
     if ($('#bApply')) $('#bApply').disabled = false;
     if (!r) return;
     closeModal();
-    toast(`Изменено: ${r.changed}${r.skipped && r.skipped.length ? `, пропущено: ${r.skipped.length} (${r.skipped[0].reason})` : ''}`);
+    const skipped = r.skipped || [];
+    const reasons = new Map();
+    for (const { reason } of skipped) reasons.set(reason, (reasons.get(reason) || 0) + 1);
+    const details = [...reasons].map(([reason, count]) => `${reason} — ${count}`).join(', ');
+    toast(`Изменено: ${r.changed}${skipped.length ? `, пропущено: ${skipped.length} (${details})` : ''}`);
     bidsLoad();
   };
 }
