@@ -1074,6 +1074,7 @@ function redrawDetail(key) { const x = B.items.find((i) => i.key === key); const
 async function update(keys, set, note, extra = {}) {
   const r = await post('/api/dashboard/mbids/items/update', { refs: keys, set, note, ...extra });
   if (!r.ok) { toast(r.data.error || 'Не сохранилось'); return null; }
+  const pendingMinimum = new Set(r.data.pendingMinimum || []);
   keys.forEach((k) => {
     const x = B.items.find((i) => i.key === k);
     if (!x) return;
@@ -1083,6 +1084,7 @@ async function update(keys, set, note, extra = {}) {
     if (set.bid !== undefined && (set.bid === null || typeof set.bid !== 'object')) x.bid = set.bid;
     if (set.hours !== undefined) x.hours = set.hours && set.hours.length < 24 ? set.hours : null;
     if (set.days !== undefined) x.days = set.days && set.days.length < 7 ? set.days : null;
+    if (pendingMinimum.has(k)) { x.status = 'pending'; x.reason = 'Ждём минимальную ставку Авито'; }
   });
   render();
   clearTimeout(update.refreshSoon); clearTimeout(update.refreshLater);
@@ -1322,7 +1324,7 @@ function openBulk() {
         const nv = set.bid.op === 'add' ? (x.bid || 0) + set.bid.value : set.bid.op === 'sub' ? (x.bid || 0) - set.bid.value : set.bid.value;
         return x.minPromo != null && (nv < x.minPromo || nv > x.max);
       });
-      if (bad.length) lines.push(set.bid.recommended ? `⚠ ${bad.length} объявл. будут пропущены: нет рекомендации или она не подходит по диапазону. Остальные получат свои рекомендованные ставки.` : `⚠ У ${bad.length} объявл. ставка выйдет за диапазон Авито — у них будет «Ошибка»`);
+      if (bad.length) lines.push(set.bid.recommended ? `⚠ ${bad.length} объявл. будут пропущены: нет рекомендации или она не подходит по диапазону. Остальные получат свои рекомендованные ставки.` : set.bid.min ? `Для ${bad.length} объявл. сервис загрузит минимальную ставку в фоне.` : `⚠ У ${bad.length} объявл. ставка выйдет за диапазон Авито — у них будет «Ошибка»`);
     }
     if (set.lim) Object.entries(set.lim).forEach(([k, v]) => lines.push(`${LIMS.find((l) => l[0] === k)[1]}: ${v === null ? 'снять ограничение' : opText(v)}`));
     if (set.hours) lines.push(`Часы: ${hoursText(set.hours.length === 24 ? null : set.hours)}`);
@@ -1345,7 +1347,8 @@ function openBulk() {
     const reasons = new Map();
     for (const { reason } of skipped) reasons.set(reason, (reasons.get(reason) || 0) + 1);
     const details = [...reasons].map(([reason, count]) => `${reason} — ${count}`).join(', ');
-    toast(`Изменено: ${r.changed}${skipped.length ? `, пропущено: ${skipped.length} (${details})` : ''}`);
+    const pending = (r.pendingMinimum || []).length;
+    toast(`Изменено: ${r.changed}${pending ? `, ждём минимальную ставку: ${pending}` : ''}${skipped.length ? `, пропущено: ${skipped.length} (${details})` : ''}`);
     bidsLoad();
   };
 }
