@@ -1077,7 +1077,7 @@ async function update(keys, set, note, extra = {}) {
   keys.forEach((k) => {
     const x = B.items.find((i) => i.key === k);
     if (!x) return;
-    if (set.bid && set.bid.recommended && (r.data.skipped || []).some((s) => s.key === k)) return;
+    if ((r.data.skipped || []).some((s) => s.key === k)) return;
     if (Object.prototype.hasOwnProperty.call(r.data.appliedBids || {}, k)) x.bid = r.data.appliedBids[k];
     if (set.on !== undefined) { x.on = !!set.on; x.status = x.on ? 'pending' : 'off'; x.reason = ''; }
     if (set.bid !== undefined && (set.bid === null || typeof set.bid !== 'object')) x.bid = set.bid;
@@ -1341,7 +1341,11 @@ function openBulk() {
     if ($('#bApply')) $('#bApply').disabled = false;
     if (!r) return;
     closeModal();
-    toast(`Изменено: ${r.changed}${r.skipped && r.skipped.length ? `, пропущено: ${r.skipped.length} (${r.skipped[0].reason})` : ''}`);
+    const skipped = r.skipped || [];
+    const reasons = new Map();
+    for (const { reason } of skipped) reasons.set(reason, (reasons.get(reason) || 0) + 1);
+    const details = [...reasons].map(([reason, count]) => `${reason} — ${count}`).join(', ');
+    toast(`Изменено: ${r.changed}${skipped.length ? `, пропущено: ${skipped.length} (${details})` : ''}`);
     bidsLoad();
   };
 }
