@@ -14315,6 +14315,11 @@ async function mbidsScheduleStops(env, accountId, account, cfg, state, token, bu
   return { processed, left: queue.length };
 }
 
+function mbidsConfiguredBid(c, st) {
+  if (c.minimumRequest && st?.minimumRequest === c.minimumRequest) return st.minimumBid;
+  return c.bid ?? null;
+}
+
 function mbidsDecide(c, st, ctx) {
   if (!c.on) return { status: 'off', reason: MBIDS_REASONS.off, wantPenny: null };
   if (ctx.active && !ctx.active.has(String(c.id))) return { status: 'err', reason: MBIDS_REASONS.inactive, wantPenny: null };
@@ -14333,10 +14338,16 @@ function mbidsDecide(c, st, ctx) {
   }
   // Шкалы ещё нет, а Авито временно не ответил — это не ошибка настроек: ждём следующей проверки.
   if (st.basePenny == null && st.bidsTemp) return { status: 'pending', reason: `${MBIDS_REASONS.wait} (${st.bidsError || 'Авито не ответил'})`, wantPenny: null };
-  if (c.bid == null) return { status: 'err', reason: MBIDS_REASONS.nobid, wantPenny: null };
+  if (c.minimumRequest && st.minimumRequest !== c.minimumRequest) {
+    return st.unavailable
+      ? { status: 'err', reason: MBIDS_REASONS.unavailable, wantPenny: null }
+      : { status: 'pending', reason: 'Ждём минимальную ставку Авито', wantPenny: null };
+  }
+  const bid = mbidsConfiguredBid(c, st);
+  if (bid == null) return { status: 'err', reason: MBIDS_REASONS.nobid, wantPenny: null };
   if (st.unavailable) return { status: 'err', reason: MBIDS_REASONS.unavailable, wantPenny: null };
   if (st.basePenny == null) return { status: 'err', reason: st.bidsError || MBIDS_REASONS.unavailable, wantPenny: null };
-  const bidPenny = Math.round(c.bid * 100);
+  const bidPenny = Math.round(bid * 100);
   if (bidPenny < st.minPromoPenny) return { status: 'err', reason: `${MBIDS_REASONS.low} (${Math.ceil(st.minPromoPenny / 100)} ₽)`, wantPenny: null };
   if (bidPenny > st.maxPenny) return { status: 'err', reason: `${MBIDS_REASONS.high} (${Math.floor(st.maxPenny / 100)} ₽)`, wantPenny: null };
   return { status: 'ok', reason: '', wantPenny: bidPenny };
@@ -14409,7 +14420,7 @@ async function mbidsProcess(env, accountId, { ids = null, force = false, budgetM
         const t = stats[id] || { i: 0, v: 0, c: 0, s: 0 };
         const st = state.items[id] || {};
         hist[id] = hist[id] || {};
-        hist[id][now.hour] = { ...t, b: st.nowPenny != null ? st.nowPenny / 100 : null, cmp: st.cmp ?? null, set: cfg.items[id].bid ?? null };
+        hist[id][now.hour] = { ...t, b: st.nowPenny != null ? st.nowPenny / 100 : null, cmp: st.cmp ?? null, set: mbidsConfiguredBid(cfg.items[id], st) };
       }
       await kv.put(hkey, JSON.stringify(hist), { expirationTtl: 40 * 86400 });
     } catch (e) { errors.push(`Статистика: ${String(e.message).slice(0, 120)}`); }
@@ -14417,14 +14428,15 @@ async function mbidsProcess(env, accountId, { ids = null, force = false, budgetM
   const today = state.today && state.today.date === now.date ? state.today.stats : null;
 
   // Очередь: сначала явно переданные, потом те, кого дольше не проверяли.
-  let queue = (ids ? ids.filter((id) => cfg.items[id]) : onIds).slice();
+  const needsMinimum = (id) => cfg.items[id].minimumRequest && cfg.items[id].minimumRequest !== state.items[id]?.minimumRequest;
+  const queue = ids ? ids.filter((id) => cfg.items[id]) : allIds.filter((id) => cfg.items[id].on || needsMinimum(id));
   // Сначала объявления без шкалы («Ждём Авито», только что включённые) — им без Авито ничего не решить,
   // потом те, кого дольше не проверяли.
   const rank = (id) => {
     const st = state.items[id] || {}, c = cfg.items[id] || {};
     if (c.on && mbidsOutsideSchedule(c, mbidsMsk()) && !st.promotionStopped) return -2;
     if (c.on && st.promotionStopped && !mbidsOutsideSchedule(c, mbidsMsk())) return -1;
-    if (st.basePenny == null) return 0;
+    if (needsMinimum(id) || st.basePenny == null) return 0;
     return c.byAt && (!st.checkedAt || c.byAt > st.checkedAt) ? 1 : 2; // правили после проверки — раньше остальных
   };
   queue.sort((a, b) => rank(a) - rank(b) || ((state.items[a] || {}).checkedAt || 0) - ((state.items[b] || {}).checkedAt || 0));
@@ -14436,12 +14448,17 @@ async function mbidsProcess(env, accountId, { ids = null, force = false, budgetM
     const st = { ...(state.items[id] || {}) };
     // Снятое с публикации объявление получит «Объявление не активно» и без шкалы — не тратим на него запрос.
     const transition = c.on && (mbidsOutsideSchedule(c, mbidsMsk()) || st.promotionStopped && st.basePenny != null);
-    if (!transition && (c.on || force) && !(active && !active.has(String(id)))) {
+    if ((!transition || needsMinimum(id)) && (c.on || force || needsMinimum(id)) && !(active && !active.has(String(id)))) {
       if (!rateLimited && refused < 5 && (force || !st.bidsAt || Date.now() - st.bidsAt > MBIDS_BIDS_TTL_MS)) {
         const result = await mbidsLoadBids(token, id, st);
         if (result === 'rate-limited') rateLimited = true;
         refused = st.bidsTemp ? refused + 1 : 0;
       }
+    }
+    if (needsMinimum(id) && !st.unavailable && st.minPromoPenny > 0 &&
+        Math.ceil(st.minPromoPenny / 100) * 100 <= st.maxPenny) {
+      st.minimumBid = Math.ceil(st.minPromoPenny / 100);
+      st.minimumRequest = c.minimumRequest;
     }
     const freshNow = mbidsMsk();
     const d = mbidsDecide(c, st, { active, noMoney, now: freshNow, today: state.today && state.today.date === freshNow.date ? today : null });
@@ -14497,11 +14514,13 @@ function mbidsView(acc, accountName, id, c, st) {
   return {
     key: `${acc}:${id}`, accountId: acc, accountName, id,
     title: c.title || '', url: c.url || '', address: c.address || '', city: c.city || mbidsCity(c.address),
-    on: !!c.on, bid: c.bid ?? null, hours: c.hours || null, days: c.days || null, lim: c.lim || {}, groups: c.groups || [], notes: c.notes || [],
+    on: !!c.on, bid: mbidsConfiguredBid(c, st), hours: c.hours || null, days: c.days || null, lim: c.lim || {}, groups: c.groups || [], notes: c.notes || [],
     addedAt: c.addedAt || null,
     // Настройки поменяли после последней проверки — старый статус (например, «ставка ниже минимальной»)
     // уже неправда: показываем «В очереди», пока движок не дойдёт до объявления.
-    ...(c.on && c.byAt && (!st.checkedAt || c.byAt > st.checkedAt)
+    ...(c.minimumRequest && c.minimumRequest !== st.minimumRequest && !st.unavailable
+      ? { status: 'pending', reason: 'Ждём минимальную ставку Авито' }
+      : c.on && c.byAt && (!st.checkedAt || c.byAt > st.checkedAt)
       ? { status: 'queued', reason: 'Настройки изменены — сервис применит их при ближайшей проверке (каждые 10 минут)' }
       : { status: st.status || (c.on ? 'pending' : 'off'), reason: st.reason || '' }),
     now: p(st.nowPenny), selectedType: st.selectedType || null, cmp: st.cmp ?? null,
@@ -14644,40 +14663,16 @@ async function handleMbidsRoutes(request, env, url, ctx, who) {
     const note = String(body.note || '').trim().slice(0, 300);
     let changed = 0;
     const skipped = [];
+    const pendingMinimum = [];
     const appliedBids = {};
     for (const [acc, ids] of Object.entries(m)) {
       const cfg = await mbidsGet(kv, `mbids:cfg:${acc}`, { items: {} });
       const affected = [];
-      const st = set.bid && (set.bid.min || set.bid.recommended) ? await mbidsGet(kv, `mbids:state:${acc}`, { items: {} }) : null;
-      // «Минимальная ставка» для объявлений, чью шкалу движок ещё не читал (только что включили,
-      // или Авито ответил 429), — спрашиваем Авито сразу, а не пропускаем (иначе ставка остаётся пустой).
-      let minToken = null;
-      let minBlockedReason = null;
-      const minStarted = Date.now();
-      const minFor = async (id) => {
-        const s = (st.items || {})[id];
-        if (s && s.minPromoPenny != null) return { penny: s.minPromoPenny };
-        if (minBlockedReason) return { reason: minBlockedReason };
-        if (Date.now() - minStarted > 20000) return { reason: 'Не успели загрузить шкалу ставок' };
-        if (!minToken) {
-          const account = await kv.get(`account:${acc}`, 'json');
-          minToken = account ? await avitoGetToken(env, account).catch(() => false) : false;
-          if (!minToken) {
-            minBlockedReason = 'Не удалось подключиться к кабинету Авито';
-            return { reason: minBlockedReason };
-          }
-        }
-        const fresh = {};
-        if (await mbidsLoadBids(minToken, id, fresh) === 'rate-limited') {
-          minBlockedReason = 'Авито ограничил запросы шкалы ставок';
-          return { reason: minBlockedReason };
-        }
-        if (fresh.minPromoPenny != null) return { penny: fresh.minPromoPenny };
-        return { reason: fresh.bidsTemp ? 'Авито временно не отдал шкалу ставок' : 'Не удалось получить шкалу ставок для объявления' };
-      };
+      const st = set.bid !== undefined ? await mbidsGet(kv, `mbids:state:${acc}`, { items: {} }) : null;
       for (const id of ids) {
         const c = cfg.items[id];
         if (!c) continue;
+        let queuedMinimum = false;
         if (set.bid && set.bid.recommended) {
           const source = (st.items || {})[id];
           const recommendation = source && Number(source.recPenny);
@@ -14700,19 +14695,22 @@ async function handleMbidsRoutes(request, env, url, ctx, who) {
           // follow-recommendation mode or enable a listing just by setting its bid.
           c.bid = rubles;
         } else if (set.bid?.min) {
-          const minimum = await minFor(id);
-          if (minimum.reason) {
-            skipped.push({ key: `${acc}:${id}`, reason: minimum.reason });
-            continue;
+          const scale = st.items?.[id];
+          if (!scale?.unavailable && scale?.minPromoPenny > 0 &&
+              Math.ceil(scale.minPromoPenny / 100) * 100 <= scale.maxPenny) {
+            c.bid = Math.ceil(scale.minPromoPenny / 100);
+          } else {
+            if (!c.minimumRequest || c.minimumRequest === scale?.minimumRequest) c.minimumRequest = crypto.randomUUID();
+            queuedMinimum = true;
+            pendingMinimum.push(`${acc}:${id}`);
           }
-          c.bid = Math.ceil(minimum.penny / 100);
-        }
-        if (set.on !== undefined) c.on = !!set.on;
-        if (set.bid !== undefined && !set.bid?.recommended && !set.bid?.min) {
-          const v = mbidsOp(c.bid, set.bid, { int: true, min: 0 });
+        } else if (set.bid !== undefined) {
+          const v = mbidsOp(mbidsConfiguredBid(c, st.items?.[id]), set.bid, { int: true, min: 0 });
           if (v === undefined) return json({ error: 'Ставка — целое число рублей' }, 400);
           c.bid = v;
         }
+        if (set.bid !== undefined && !queuedMinimum) delete c.minimumRequest;
+        if (set.on !== undefined) c.on = !!set.on;
         if (set.hours !== undefined) c.hours = set.hours === null || set.hours.length === 24 ? null : [...new Set(set.hours.map(Number).filter((h) => h >= 0 && h < 24))].sort((a, b) => a - b);
         if (set.days !== undefined) c.days = set.days === null || set.days.length === 7 ? null : [...new Set(set.days.map(Number).filter((d) => d >= 0 && d < 7))].sort((a, b) => a - b);
         if (set.lim) {
@@ -14727,8 +14725,11 @@ async function handleMbidsRoutes(request, env, url, ctx, who) {
         if (note) c.notes = [...(c.notes || []), { at: Date.now(), text: note, by: who.name }].slice(-100);
         c.by = who.name; c.byAt = Date.now();
         if (body.removeNoteAt) c.notes = (c.notes || []).filter((n) => n.at !== body.removeNoteAt);
-        changed++; affected.push(id);
-        if (set.bid !== undefined) appliedBids[`${acc}:${id}`] = c.bid;
+        affected.push(id);
+        if (!queuedMinimum) {
+          changed++;
+          if (set.bid !== undefined) appliedBids[`${acc}:${id}`] = c.bid;
+        }
       }
       if (!affected.length) continue;
       cfg.updatedAt = Date.now();
@@ -14737,7 +14738,7 @@ async function handleMbidsRoutes(request, env, url, ctx, who) {
         later(mbidsProcess(env, acc, { ids: affected.slice(0, 60), budgetMs: 25000 }));
       }
     }
-    return json({ ok: true, changed, skipped, appliedBids });
+    return json({ ok: true, changed, skipped, pendingMinimum, appliedBids });
   }
 
   if (route === 'POST refresh') {

@@ -1,13 +1,14 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
+const {webcrypto}=require('node:crypto');
 const source=fs.readFileSync(`${__dirname}/../_worker.js`,'utf8').replace('export default {','globalThis.worker = {');
 function setup(){
  const records={},puts=[],jobs=[];
  const env={AVITO_KV:{get:async k=>structuredClone(records[k]??null),put:async(k,v)=>{puts.push(k);records[k]=JSON.parse(v);}}};
- const c=vm.createContext({Response,Request,URL,Headers,console,setTimeout,clearTimeout,jobs});
+ const c=vm.createContext({Response,Request,URL,Headers,console,setTimeout,clearTimeout,jobs,crypto:webcrypto,env});
  vm.runInContext(source,c);
- vm.runInContext(`mbidsProcess=async(env,acc,opts)=>jobs.push({acc,ids:opts.ids}); avitoGetToken=async()=>{throw Error('Unexpected Avito request')};`,c);
+ vm.runInContext(`const runMbids=mbidsProcess; mbidsProcess=async(env,acc,opts)=>jobs.push({acc,ids:opts.ids}); avitoGetToken=async()=>{throw Error('Unexpected Avito request')};`,c);
  const cfg={items:{101:{bid:40,on:false},102:{bid:50,on:false}}};
  const scale=recPenny=>({recPenny,minPromoPenny:1200,maxPenny:10000});
  records['mbids:cfg:a']=cfg;records['mbids:state:a']={items:{101:scale(2700),102:scale(5750)}};
@@ -67,23 +68,32 @@ test('a 429 while loading a scale returns without retrying or replacing the save
  assert.equal(s.c.saved.recPenny,2700);
  assert.equal(s.c.saved.bidsAt,123);
 });
-test('minimum bid updates count only listings with a minimum and stop lookups after a 429',async()=>{
+test('a minimum with no cached scale is queued and resolved in the next account pass without enabling promotion',async()=>{
  const s=setup();
- s.records['account:a']={id:'a'};
- s.records['mbids:cfg:a'].items[103]={bid:60,on:false};
- s.records['mbids:state:a'].items={101:s.scale(2700)};
- s.c.attempts=0;
- vm.runInContext(`
-  avitoGetToken=async()=> 'token';
-  avitoRequest=async()=>{attempts++;return new Response('{}',{status:429});};
- `,s.c);
- const r=await s.update({bid:{min:true},on:true},['a:102','a:103','a:101']);
- assert.equal(s.c.attempts,1);
+ delete s.records['mbids:state:a'].items[102];
+ const r=await s.update({bid:{min:true}});
  assert.equal(r.changed,1);
  assert.deepEqual(r.appliedBids,{'a:101':12});
- assert.deepEqual(r.skipped.map(x=>x.reason),Array(2).fill('Авито ограничил запросы шкалы ставок'));
- assert.deepEqual(s.records['mbids:cfg:a'].items[102],{bid:50,on:false});
- assert.deepEqual(s.records['mbids:cfg:a'].items[103],{bid:60,on:false});
+ assert.deepEqual(r.pendingMinimum,['a:102']);
+ const cfg=s.records['mbids:cfg:a'].items[102];
+ assert.equal(cfg.on,false);
+ assert.ok(cfg.minimumRequest);
+ s.records['account:a']={id:'a'};
+ await vm.runInContext(`
+  avitoGetToken=async()=> 'token';
+  mbidsCatalog=async()=>({items:[{id:'102',status:'active'}],at:Date.now()});
+  mbidsLoadBids=async(token,id,st)=>Object.assign(st,{basePenny:1000,minPromoPenny:1790,maxPenny:10000,bidsAt:Date.now()});
+  mbidsApplyDecision=async(env,acc,token,id,st,decision)=>{
+   if(decision.wantPenny!=null||decision.action) throw Error('Promotion is disabled');
+  };
+  runMbids(env,'a');
+ `,s.c);
+ const st=s.records['mbids:state:a'].items[102];
+ assert.equal(st.minimumRequest,cfg.minimumRequest);
+ assert.equal(st.minimumBid,18);
+ const manual=await s.update({bid:{op:'add',value:3}},['a:102']);
+ assert.deepEqual(manual.appliedBids,{'a:102':21});
+ assert.equal(s.records['mbids:cfg:a'].items[102].minimumRequest,undefined);
 });
 test('same listing IDs in different accounts use their own recommendations',async()=>{
  const s=setup();s.records['mbids:cfg:b']={items:{101:{bid:40,on:false}}};s.records['mbids:state:b']={items:{101:s.scale(8100)}};
