@@ -11927,6 +11927,11 @@ const AVITO_NOTIFY_BOTS = {
         owner: 'Ивана',
         allow: ['8145598581', '5993133996'],
       },
+      simagina: {
+        accountId: '6816408308b2',
+        name: 'Галина Симагина',
+        owner: 'Галины',
+      },
     },
   },
 };
