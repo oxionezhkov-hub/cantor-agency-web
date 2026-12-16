@@ -269,6 +269,13 @@ for (const [file, render] of [['avito-bids','renderReport'],['zagruzka-extra','p
   assert.equal(csv.disabled,false);
   assert.match(body.innerHTML,/загрузку №new-43/);
   assert.match(body.innerHTML,/Отчёт old-42/);
+  c.R.x.summary.complete = false;
+  vm.runInContext(`${render}('x')`,c);
+  assert.equal(csv.disabled,false);
+  assert.equal(csv.textContent,'Скачать загруженные ошибки');
+  c.R.x.problems = [];
+  vm.runInContext(`${render}('x')`,c);
+  assert.equal(csv.disabled,true);
  });
 }
 
