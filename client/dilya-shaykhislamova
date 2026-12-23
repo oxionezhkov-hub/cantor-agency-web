@@ -202,11 +202,6 @@ p { margin: 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; }
 .tag { padding: 6px 12px; border-radius: 100px; font-size: 14px; background: rgba(255, 255, 255, .7); box-shadow: inset 0 0 0 1px #cfe5bf; }
 .proj-science .tag { background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); color: rgba(233, 240, 230, .85); }
-.proj-stats { margin-top: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 24px; border-top: 1.5px dashed rgba(19, 32, 26, .18); }
-.proj-science .proj-stats { border-top-color: rgba(255, 255, 255, .16); }
-.ps-num { font-family: var(--f-display); font-weight: 800; font-size: clamp(28px, 3vw, 40px); letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; }
-.ps-label { margin-top: 6px; font-size: 13px; line-height: 1.35; color: var(--ink-2); }
-.proj-science .ps-label { color: rgba(233, 240, 230, .6); }
 
 /* ── About ── */
 .about { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
@@ -218,12 +213,10 @@ p { margin: 0; }
 .about-lead em { font-style: normal; color: var(--green-ink); }
 .about-body { margin-top: 20px; color: var(--ink-2); max-width: 60ch; }
 .timeline { list-style: none; margin: 40px 0 0; padding: 0; display: grid; gap: 0; }
-.tl { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 20px; padding: 20px 0; border-top: 1px solid var(--line); transition: background-color .25s; }
+.tl { padding: 20px 0; border-top: 1px solid var(--line); transition: background-color .25s; }
 .tl:last-child { border-bottom: 1px solid var(--line); }
-.tl-year { font-family: var(--f-mono); font-weight: 700; font-size: 15px; color: var(--green-ink); padding-top: 3px; }
 .tl h3 { font-family: var(--f-display); font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
 .tl p { color: var(--ink-2); font-size: 15px; margin-top: 4px; }
-.tl-now .tl-year { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ── Results ── */
 .results { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
@@ -466,8 +459,6 @@ p { margin: 0; }
   .fact { padding: 18px 20px; }
   .sec-head { grid-template-columns: 1fr; }
   .sec-head .car-ctrl { display: none; }
-  .proj-stats { gap: 8px; }
-  .ps-label { font-size: 12px; }
   .about-sticker { left: 12px; bottom: 12px; font-size: 14px; }
   .proj-top { gap: 12px; }
   .arrow { width: 44px; height: 44px; }
@@ -476,7 +467,6 @@ p { margin: 0; }
   .video-play .pbtn svg { width: 20px; height: 20px; }
   .video-play strong { font-size: 16px; padding-right: 64px; }
   .form { gap: 30px; }
-  .tl { grid-template-columns: 1fr; gap: 6px; }
   .big { grid-column: 1 / -1; padding: 24px; }
   .big-num { font-size: 52px; }
   .bar { grid-template-columns: 64px minmax(0, 1fr) 44px; gap: 10px; }
@@ -569,6 +559,24 @@ p { margin: 0; }
 .portrait { display: block; width: 100%; overflow: hidden; border-radius: var(--r-l); }
 .h-photo .portrait { position: absolute; inset: 0; height: 100%; }
 .about-photo .portrait { aspect-ratio: 4 / 5; }
+#lessons { padding-bottom: 16px; }
+.team-facts { margin: auto 0 0; font-size: 15px; line-height: 1.45; }
+.team-facts > div { display: grid; grid-template-columns: 33% 1fr; gap: 12px; border-top: 1px solid #bed3ae; padding: 12px 0; }
+.team-facts dt { color: var(--ink-2); }
+.team-facts dd { margin: 0; font-weight: 600; }
+@media (max-width: 980px) {
+  .hdr, .hdr.is-solid, .mnav { background: #e4eedb; box-shadow: none; }
+  .hero { background: linear-gradient(#e4eedb, var(--paper) 85%); }
+  .mnav { padding-top: calc(76px + env(safe-area-inset-top, 0px)); gap: 10px; }
+  .mnav a:not(.btn) { align-items: center; padding: 16px 20px; border: 0; border-radius: 16px; font-size: 18px; font-weight: 600; background: white; }
+  .mnav a:not(.btn)::after { content: "→"; }
+  .mnav a:last-child:not(.btn) { background: var(--ink); color: white; }
+}
+@media (max-width: 560px) {
+  .team-facts > div { grid-template-columns: 1fr; gap: 3px; }
+  .team-facts dt { font-size: 13px; }
+  .team-facts dd { font-size: 16px; }
+}
 .lesson-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .lesson-card, .reach { padding: clamp(24px, 3.6vw, 48px); }
 .lesson-card h3, .reach h2 { font-size: clamp(24px, 3vw, 38px); line-height: 1.12; }
@@ -631,7 +639,11 @@ p { margin: 0; }
 <section class="sec" id="projects">
   <div class="wrap">
     <div class="sec-head"><div><h2 class="sec-title">Проекты</h2></div></div>
-    <div class="projects" data-items="2"><article class="proj rv proj-school"><div class="proj-top"><div><h3>Онлайн-команда репетиторов</h3></div></div><p class="proj-desc">С 2025 года мы работаем как команда репетиторов. Готовим к ОГЭ и ЕГЭ по всем основным предметам — математике, информатике, физике, русскому и английскому, биологии, обществознанию и истории, — помогаем школьникам с учёбой и студентам с вузовскими предметами. Занятия онлайн, индивидуально и в группах. Моя роль — собеседую и подбираю преподавателей, держу план и качество занятий.</p><div class="proj-stats"><div><div class="ps-num">с 2025</div><div class="ps-label">года работаем командой</div></div><div><div class="ps-num">14</div><div class="ps-label">преподавателей</div></div><div><div class="ps-num metric-prose">от дошкольников до студентов</div><div class="ps-label">с кем работаем</div></div></div></article><article class="proj rv proj-science"><div class="proj-top"><div><h3>Опыт в бизнесе до образования</h3></div></div><p class="proj-desc">До преподавания я работала инженером-сметчиком в «Роснефти», закупщиком и экономистом, немного выстраивала процессы в строительной компании, параллельно училась в аспирантуре и писала научные статьи. Этот опыт помогает мне смотреть на образовательный проект как на бизнес: со сметой, процессами и цифрами.</p></article></div>
+    <div class="projects" data-items="2"><article class="proj rv proj-school"><div class="proj-top"><div><h3>Онлайн-команда репетиторов</h3></div></div><p class="proj-desc">Вместе с командой готовим к ОГЭ и ЕГЭ по всем основным предметам — математике, информатике, физике, русскому и английскому, биологии, обществознанию и истории, — помогаем школьникам с учёбой и студентам с вузовскими предметами. Занятия онлайн, индивидуально и в группах. Моя роль — собеседую и подбираю преподавателей, держу план и качество занятий.</p><dl class="team-facts">
+        <div><dt>Начало работы</dt><dd>2025 год</dd></div>
+        <div><dt>Команда</dt><dd>14 преподавателей</dd></div>
+        <div><dt>Ученики</dt><dd>От дошкольников до студентов</dd></div>
+      </dl></article><article class="proj rv proj-science"><div class="proj-top"><div><h3>Опыт в бизнесе до образования</h3></div></div><p class="proj-desc">До преподавания я работала инженером-сметчиком в «Роснефти», закупщиком и экономистом, немного выстраивала процессы в строительной компании, параллельно училась в аспирантуре и писала научные статьи. Этот опыт помогает мне смотреть на образовательный проект как на бизнес: со сметой, процессами и цифрами.</p></article></div>
   </div>
 </section>
 
@@ -642,7 +654,7 @@ p { margin: 0; }
     <div>
       <p class="about-lead">Филолог и инженер-экономист по образованию, преподаватель по случаю, предприниматель по выбору.</p>
       <p class="about-body">До 9 класса я учила математику на башкирском языке, а с 10-го — на русском, и перестала понимать, что происходит на уроках. Учитель в старших классах был очень жёстким — я даже падала в обмороки. Но смогла себя побороть, разобраться в математике и понять её.</p><p class="about-body">После университета я несколько лет работала в образовании и быстро ушла: формальностей было больше, чем детей. Потом были «Роснефть», аспирантура и декрет. Пособия на учёбу не хватало, и я начала помогать школьникам с домашними заданиями. Заметила, что у всех сложности с математикой, — так начала её преподавать. Аспирантуру в итоге оставила и занялась своим делом.</p><p class="about-body">Недавно я поняла, почему ко мне приходит так много детей, на которых давили учителя: я собираю вокруг себя тех, кому, как и мне когда-то, не к кому было пойти за помощью.</p><blockquote class="x-quote"><p>Нет проблем, которые невозможно решить</p><cite>Диля Шайхисламова</cite></blockquote><p class="about-body">Живу в Нижневартовске, работаю онлайн. Всё это время меня очень поддерживает муж. В свободное время — туризм, иногда рисую, люблю готовить, хочу начать шить декоративные подушки.</p>
-      <ol class="timeline"><li class="tl rv"><span class="tl-year"></span><div><h3>ЧелГУ, филологический факультет</h3><p>Челябинск. После университета — первые годы работы в образовании.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>ЮУрГУ, инженерно-экономический факультет</h3><p>Второе образование.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>«Роснефть» и аспирантура</h3><p>Инженер-сметчик, закупщик, экономист. Научные статьи.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>Первые ученики</h3><p>В декрете — помощь с домашними заданиями, потом математика.</p></div></li><li class="tl rv"><span class="tl-year">2025</span><div><h3>Команда репетиторов</h3><p>Сейчас в команде 14 преподавателей.</p></div></li></ol>
+      <ol class="timeline"><li class="tl rv"><div><h3>ЧелГУ, филологический факультет</h3><p>Челябинск. После университета — первые годы работы в образовании.</p></div></li><li class="tl rv"><div><h3>ЮУрГУ, инженерно-экономический факультет</h3><p>Второе образование.</p></div></li><li class="tl rv"><div><h3>«Роснефть» и аспирантура</h3><p>Инженер-сметчик, закупщик, экономист. Научные статьи.</p></div></li><li class="tl rv"><div><h3>Первые ученики</h3><p>В декрете — помощь с домашними заданиями, потом математика.</p></div></li><li class="tl rv"><div><h3>Команда репетиторов</h3><p>Сейчас в команде 14 преподавателей.</p></div></li></ol>
     </div>
   </div>
 </section>
@@ -650,7 +662,7 @@ p { margin: 0; }
 <section class="sec" id="method">
   <div class="wrap">
     <div class="sec-head"><div><h2 class="sec-title">Как мы учим</h2></div></div>
-    <p class="sec-lead x-lead">Мягко, но по плану. Без криков, давления и упрёков — и никогда бесцельно.</p><div class="x-text"><p class="x-p">Я знаю на себе, что делает с ребёнком давление учителя. Поэтому у нас другое правило: если ученик не понял так — объясни иначе. Терпение не отменяет результата: у каждого ученика есть программа и цель.</p></div><div class="x-cards" data-items="5"><article class="x-card rv"><h3>Всегда есть план</h3><p class="x-p">Занятия не идут бесцельно: у каждого ученика программа под его задачу — экзамен, оценки или вузовский предмет.</p></article><article class="x-card rv"><h3>Без давления</h3><p class="x-p">Без криков, упрёков и насмешек. По-доброму и терпеливо.</p></article><article class="x-card rv"><h3>Не понял — объясним иначе</h3><p class="x-p">Ищем объяснение, которое подойдёт именно этому ребёнку.</p></article><article class="x-card rv"><h3>После плохого опыта</h3><p class="x-p">Особенно хорошо работаем с детьми, которые боятся предмета из-за давления в школе.</p></article><article class="x-card rv"><h3>Честные и открытые преподаватели</h3><p class="x-p">Каждого я собеседую сама. Кроме знания предмета ценю честность, гибкость и открытость.</p></article></div>
+    <p class="sec-lead x-lead">Мягко, но по плану. Без криков, давления и упрёков — и никогда бесцельно.</p><div class="x-text"><p class="x-p">Я знаю на себе, что делает с ребёнком давление учителя. Поэтому у нас другое правило: если ученик не понял так — объясни иначе. Терпение не отменяет результата: у каждого ученика есть программа и цель.</p></div><div class="x-cards" data-items="5"><article class="x-card rv"><h3>Всегда есть план</h3><p class="x-p">Занятия не идут бесцельно: у каждого ученика программа под его задачу — экзамен, оценки или вузовский предмет.</p></article><article class="x-card rv"><h3>Без давления</h3><p class="x-p">Без криков, упрёков и насмешек. По-доброму и терпеливо.</p></article><article class="x-card rv"><h3>Не понял — объясним иначе</h3><p class="x-p">Ищем объяснение, которое подойдёт именно этому ребёнку.</p></article><article class="x-card rv"><h3>После плохого опыта</h3><p class="x-p">Особенно хорошо работаем с детьми, которые боятся предмета из-за давления в школе.</p></article><article class="x-card rv"><h3>Честные и открытые преподаватели</h3><p class="x-p">Каждого я собеседую сама. Кроме знания предмета ценю честность, гибкость и открытость.</p></article></div>
   </div>
 </section>
 
@@ -679,7 +691,7 @@ p { margin: 0; }
     <div class="reach-links">
       <a class="btn" href="https://t.me/dilja_math" target="_blank" rel="noopener">Написать в Telegram</a>
       <a class="btn" href="https://t.me/+bVTWAiKobbI4YzBi" target="_blank" rel="noopener">Канал о математике</a>
-      <a class="btn" href="mailto:sha2910@yandex.ru">sha2910@yandex.ru</a>
+      <a class="btn" href="mailto:sha2910@yandex.ru">Связаться по почте</a>
     </div>
   </div>
 </section>
@@ -688,7 +700,7 @@ p { margin: 0; }
 <footer class="foot">
   <div class="wrap">
     <div class="foot-in">
-      <div><div class="foot-name">Диля<br>Шайхисламова</div><p>Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов.</p></div>
+      <div><div class="foot-name">Диля<br>Шайхисламова</div><p>Помогаю детям разобраться в математике и научиться объяснять свои решения. Вместе с командой готовлю школьников к ОГЭ и ЕГЭ.</p></div>
       <div class="foot-col"><h4 class="mono">Разделы</h4><a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#lessons">Занятия</a><a href="#contact">Связаться</a></div>
       <div class="foot-col">
         <h4 class="mono">Документы · DOCX</h4>
