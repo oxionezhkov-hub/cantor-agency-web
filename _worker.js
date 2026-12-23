@@ -6591,10 +6591,15 @@ async function botBuildSummary(env, nowMs) {
   return lines.join('\n');
 }
 
+function botExpectsDailyReporting(project) {
+  return Boolean(project && !project.inactive && !REPORT_WOUND_DOWN.has(project.id)
+    && (!project.status || /^(?:active|актив(?:ен|на|ный|ная)?)$/i.test(project.status.trim())));
+}
+
 // Daily metrics come from the dashboard (dailyMetrics:<projectId>:<date>), filled in by the team.
 async function botBuildMetricsReport(env, nowMs) {
   const kv = env.AGENCY_DASHBOARD_KV;
-  const projects = (await botProjects(kv)).filter((p) => !p.status || /activ|актив/i.test(p.status));
+  const projects = (await botProjects(kv)).filter(botExpectsDailyReporting);
   let prev = botMskStartOfDay(nowMs) - 24 * 3600000;
   while (!botIsWorkday(prev + 12 * 3600000)) prev -= 24 * 3600000;
   const yesterday = botMsk(prev).date;
@@ -6626,33 +6631,6 @@ async function botBuildMetricsReport(env, nowMs) {
   return lines.join('\n');
 }
 
-// CRM (/sales-crm): leads whose next-action date is overdue, today, or coming up in 2 days.
-async function botBuildCrmReminders(env, nowMs) {
-  const kv = env.AVITO_KV;
-  if (!kv) return null;
-  const list = await kv.list({ prefix: 'salescrm:client:' });
-  const records = await Promise.all(list.keys.map((k) => kv.get(k.name, 'json')));
-  const today = botMsk(nowMs).date;
-  const soonBy = botMsk(nowMs + 2 * 24 * 3600000).date;
-  const overdue = [];
-  const dueToday = [];
-  const soon = [];
-  for (const c of records.filter(Boolean)) {
-    if (!c.nextActionDate || !SALES_CRM_DATE_RE.test(c.nextActionDate)) continue;
-    if (c.status === 'Продажа' || c.status === 'Отказ') continue;
-    if (c.nextActionDate < today) overdue.push(c);
-    else if (c.nextActionDate === today) dueToday.push(c);
-    else if (c.nextActionDate <= soonBy) soon.push(c);
-  }
-  if (!overdue.length && !dueToday.length && !soon.length) return null;
-  const line = (c) => `• <b>${escapeHtml(c.name)}</b>${c.telegram ? ` (@${escapeHtml(c.telegram)})` : ''} — ${c.nextActionDate}`;
-  const lines = ['📋 <b>CRM: даты следующих действий</b>'];
-  if (overdue.length) lines.push(`🔴 Просрочено: ${overdue.length}`, ...overdue.map(line));
-  if (dueToday.length) lines.push(`🟠 Сегодня: ${dueToday.length}`, ...dueToday.map(line));
-  if (soon.length) lines.push(`🟡 Скоро (2 дня): ${soon.length}`, ...soon.map(line));
-  return lines.join('\n');
-}
-
 async function botRunChecks(env, nowMs) {
   const kv = env.AGENCY_DASHBOARD_KV;
   const byId = await botProjectsById(kv);
@@ -6660,9 +6638,6 @@ async function botRunChecks(env, nowMs) {
   const workday = botIsWorkday(nowMs);
   const inHours = workday && hh >= BOT_WORK_START_H && hh < BOT_WORK_END_H;
   const allTasks = await botAllTasks(kv);
-  // The first run after 10:00 sends the morning summary: what expired overnight goes into it, not
-  // into separate "срок вышел" messages on top of it.
-  const morning = workday && hh >= 10 && hh < 12 && !(await kv.get(`bot:once:summary:${date}`));
   const team = await atGetTeam(env);
   const ownerId = (team.users.find((u) => u.role === 'owner') || {}).id;
 
@@ -6726,24 +6701,15 @@ async function botRunChecks(env, nowMs) {
     console.error('avito-tasks checks failed', err && err.stack);
   }
   if (!workday) return;
-  // 10:00 — morning summary.
-  if (hh >= 10 && hh < 12 && (await botOnce(kv, `summary:${date}`, 60 * 60 * 36))) {
-    await botNotifyOwner(env, await botBuildSummary(env, nowMs), { reply_markup: { inline_keyboard: [[{ text: 'Открыть Avito Tasks', url: AT_PAGE_URL }]] } });
-  }
-  // 10:00 — CRM: leads due for a follow-up today, overdue, or coming up soon.
-  if (hh >= 10 && hh < 12 && (await botOnce(kv, `crm:${date}`, 60 * 60 * 36))) {
-    const report = await botBuildCrmReminders(env, nowMs);
-    if (report) await botNotifyOwner(env, report);
-  }
   // 11:00 — metrics from the dashboard.
   if (hh >= 11 && hh < 13 && (await botOnce(kv, `metrics:${date}`, 60 * 60 * 36))) {
     const report = await botBuildMetricsReport(env, nowMs);
     if (report) await botNotifyOwner(env, report);
   }
-  // 13:05 — daily report to each connected client chat.
+  // 13:05 — remind the owner about reports owed to active clients.
   if ((hh > 13 || (hh === 13 && mm >= 5)) && hh < 15 && (await botOnce(kv, `reports:${date}`, 60 * 60 * 36))) {
     const missing = [];
-    for (const c of (await listByPrefix(kv, 'bot:chat:')).filter((c) => c.kind === 'client')) {
+    for (const c of (await listByPrefix(kv, 'bot:chat:')).filter((c) => c.kind === 'client' && c.projectId && botExpectsDailyReporting(byId[c.projectId]))) {
       if (!(await kv.get(`bot:report:${c.id}:${date}`))) missing.push(c.title);
     }
     if (missing.length) await botNotifyOwner(env, `📊 <b>Отчёт до 13:00 не отправлен:</b> ${missing.map(escapeHtml).join(', ')}`);
