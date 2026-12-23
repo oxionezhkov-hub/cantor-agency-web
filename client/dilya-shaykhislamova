@@ -569,16 +569,30 @@ p { margin: 0; }
 .portrait { display: block; width: 100%; overflow: hidden; border-radius: var(--r-l); }
 .h-photo .portrait { position: absolute; inset: 0; height: 100%; }
 .about-photo .portrait { aspect-ratio: 4 / 5; }
-.doc-list { padding-inline: clamp(16px, 3vw, 36px); }
-.doc-list a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 20px; font-size: clamp(16px, 1.45vw, 20px); font-weight: 500; overflow-wrap: anywhere; }
-.doc-list a + a { border-top: 1px solid var(--line); }
-.doc-list a:hover, .doc-list a:focus-visible { color: var(--green-ink); }
-.doc-type { display: flex; align-items: center; gap: 8px; color: var(--green-ink); font: 600 13px var(--f-mono); }
-.foot-in { grid-template-columns: 2fr 1fr; }
+.lesson-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.lesson-card, .reach { padding: clamp(24px, 3.6vw, 48px); }
+.lesson-card h3, .reach h2 { font-size: clamp(24px, 3vw, 38px); line-height: 1.12; }
+.lesson-card p, .reach p { margin: 18px 0 0; line-height: 1.55; font-size: clamp(16px, 1.5vw, 19px); }
+.lesson-card:first-child { background: var(--green-soft); }
+.reach { background: var(--night); color: #fff; }
+.reach p { max-width: 640px; color: #e2f1d6; }
+.reach-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.reach-links .btn { color: var(--ink); background: white; }
+.reach-links .btn:first-child { background: var(--green-soft); }
+.reach-links .btn:hover { background: #c8edb3; }
+.foot-in { grid-template-columns: 1.5fr .75fr 1.2fr; }
+.foot-col a { line-height: 1.45; padding-block: 6px; }
+.foot-col a:hover { text-decoration: underline; }
+@media (max-width: 980px) {
+  .foot-in { grid-template-columns: 1fr 1.5fr; }
+  .reach-links .btn { padding-inline: 16px; font-size: 15px; }
+}
+@media (max-width: 760px) {
+  .lesson-grid, .foot-in { grid-template-columns: 1fr; }
+  .reach-links .btn { width: 100%; font-size: 15px; padding-inline: 10px; }
+}
 @media (max-width: 640px) {
   [data-client-layout="bento"] .h-photo { width: 100%; aspect-ratio: auto; height: min(106vw, 500px); max-height: none; }
-  .doc-list a { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .foot-in { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -587,13 +601,13 @@ p { margin: 0; }
 <header class="hdr">
   <div class="wrap hdr-in">
     <a href="#top" class="logo">Диля Шайхисламова</a>
-    <nav class="nav" aria-label="Разделы"><a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#documents">Документы</a></nav>
+    <nav class="nav" aria-label="Разделы"><a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#lessons">Занятия</a><a href="#contact">Связаться</a></nav>
     <button class="burger" type="button" aria-expanded="false" aria-controls="mnav" aria-label="Открыть меню"><span></span><span></span><span></span></button>
   </div>
 </header>
 
 <div class="mnav" id="mnav" aria-hidden="true" inert>
-  <a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#documents">Документы</a>
+  <a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#lessons">Занятия</a><a href="#contact">Связаться</a>
 </div>
 
 <main>
@@ -642,15 +656,30 @@ p { margin: 0; }
 
 
 
-<section class="sec" id="documents">
+<section class="sec" id="lessons">
   <div class="wrap">
-    <div class="sec-head"><h2 class="sec-title">Документы</h2></div>
-    <div class="tile doc-list">
-      <a href="documents/dilya-shaykhislamova/program.docx" download><span>Дополнительная общеобразовательная общеразвивающая программа</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
-      <a href="documents/dilya-shaykhislamova/education.docx" download><span>Положение об организации образовательной деятельности</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
-      <a href="documents/dilya-shaykhislamova/student-rules.docx" download><span>Правила внутреннего распорядка для обучающихся</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
-      <a href="documents/dilya-shaykhislamova/privacy.docx" download><span>Политика конфиденциальности в отношении обработки персональных данных</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
-      <a href="documents/dilya-shaykhislamova/consent.docx" download><span>Согласие на обработку персональных данных</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
+    <div class="sec-head"><h2 class="sec-title">Занятия по математике</h2></div>
+    <div class="lesson-grid">
+      <article class="tile lesson-card">
+        <h3>Бесплатная диагностика</h3>
+        <p>На первой встрече я проверяю, какие темы ученик уже освоил. Если что-то вызывает трудности, объясняю этот шаг и смотрю, как ребёнок применяет подсказку. Так становится понятно, с чего начать занятия.</p>
+      </article>
+      <article class="tile lesson-card">
+        <h3>Подготовка к ОГЭ</h3>
+        <p>С девятиклассниками разбираем первую часть ОГЭ по математике. Учимся читать графики, решать уравнения и находить нужные данные на чертеже. Занимаемся онлайн, индивидуально или в группе.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="contact" class="wrap">
+  <div class="tile reach">
+    <h2>Связаться со мной</h2>
+    <p>Чтобы записаться на диагностику, напишите, в каком классе учится ребёнок и что сейчас даётся ему труднее всего.</p>
+    <div class="reach-links">
+      <a class="btn" href="https://t.me/dilja_math" target="_blank" rel="noopener">Написать в Telegram</a>
+      <a class="btn" href="https://t.me/+bVTWAiKobbI4YzBi" target="_blank" rel="noopener">Канал о математике</a>
+      <a class="btn" href="mailto:sha2910@yandex.ru">sha2910@yandex.ru</a>
     </div>
   </div>
 </section>
@@ -660,8 +689,15 @@ p { margin: 0; }
   <div class="wrap">
     <div class="foot-in">
       <div><div class="foot-name">Диля<br>Шайхисламова</div><p>Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов.</p></div>
-      <div class="foot-col"><h4 class="mono">Разделы</h4><a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#documents">Документы</a></div>
-
+      <div class="foot-col"><h4 class="mono">Разделы</h4><a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#lessons">Занятия</a><a href="#contact">Связаться</a></div>
+      <div class="foot-col">
+        <h4 class="mono">Документы · DOCX</h4>
+        <a href="documents/dilya-shaykhislamova/program.docx" download>Программа подготовки к ОГЭ</a>
+        <a href="documents/dilya-shaykhislamova/education.docx" download>Положение об организации образовательной деятельности</a>
+        <a href="documents/dilya-shaykhislamova/student-rules.docx" download>Правила внутреннего распорядка для обучающихся</a>
+        <a href="documents/dilya-shaykhislamova/privacy.docx" download>Политика конфиденциальности</a>
+        <a href="documents/dilya-shaykhislamova/consent.docx" download>Согласие на обработку персональных данных</a>
+      </div>
     </div>
     <div class="foot-bottom"><span>© <span data-year>2026</span> Диля Шайхисламова</span><span class="x-req"></span></div>
   </div>
