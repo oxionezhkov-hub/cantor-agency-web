@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Диля Шайхисламова</title>
-<meta name="description" content="Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов, по восьми предметам.">
+<meta name="description" content="Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов.">
 <meta name="theme-color" content="#F2F5EE">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -169,7 +169,7 @@ p { margin: 0; }
 .live { display: inline-flex; align-items: center; gap: 8px; color: var(--green-ink); white-space: nowrap; }
 .live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(107, 192, 67, .6); animation: pulse 2s infinite; }
 
-.h-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.h-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .fact { padding: 18px 22px; display: flex; align-items: center; gap: 18px; transition: transform .35s var(--ease), box-shadow .35s; }
 .fact:hover { transform: translateY(-4px); box-shadow: 0 0 0 1px var(--line), 0 30px 50px -30px rgba(19, 32, 26, .35); }
 .fact-num { flex-shrink: 0; font-family: var(--f-display); font-weight: 800; font-size: clamp(30px, 3.2vw, 42px); letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -563,19 +563,37 @@ p { margin: 0; }
 .x-nophoto.h-photo{background:var(--green-soft)}
 </style>
 <link rel="stylesheet" href="client-polish.css?v=20261119-1">
+<style>
+.h-intro { container-type: inline-size; }
+[data-client-layout="bento"] .h-name { font-size: min(12cqw, 72px); }
+.portrait { display: block; width: 100%; overflow: hidden; border-radius: var(--r-l); }
+.h-photo .portrait { position: absolute; inset: 0; height: 100%; }
+.about-photo .portrait { aspect-ratio: 4 / 5; }
+.doc-list { padding-inline: clamp(16px, 3vw, 36px); }
+.doc-list a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 20px; font-size: clamp(16px, 1.45vw, 20px); font-weight: 500; overflow-wrap: anywhere; }
+.doc-list a + a { border-top: 1px solid var(--line); }
+.doc-list a:hover, .doc-list a:focus-visible { color: var(--green-ink); }
+.doc-type { display: flex; align-items: center; gap: 8px; color: var(--green-ink); font: 600 13px var(--f-mono); }
+.foot-in { grid-template-columns: 2fr 1fr; }
+@media (max-width: 640px) {
+  [data-client-layout="bento"] .h-photo { width: 100%; aspect-ratio: auto; height: min(106vw, 500px); max-height: none; }
+  .doc-list a { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .foot-in { grid-template-columns: 1fr; }
+}
+</style>
 </head>
-<body data-client-layout="bento" data-about="text" data-hero="text">
+<body data-client-layout="bento">
 
 <header class="hdr">
   <div class="wrap hdr-in">
     <a href="#top" class="logo">Диля Шайхисламова</a>
-    <nav class="nav" aria-label="Разделы"><a href="#projects">Проекты</a><a href="#about">Обо мне</a></nav>
+    <nav class="nav" aria-label="Разделы"><a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#documents">Документы</a></nav>
     <button class="burger" type="button" aria-expanded="false" aria-controls="mnav" aria-label="Открыть меню"><span></span><span></span><span></span></button>
   </div>
 </header>
 
 <div class="mnav" id="mnav" aria-hidden="true" inert>
-  <a href="#projects">Проекты</a><a href="#about">Обо мне</a>
+  <a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#documents">Документы</a>
 </div>
 
 <main>
@@ -584,32 +602,33 @@ p { margin: 0; }
   <div class="wrap hero-grid">
     <div class="tile h-intro">
       <h1 class="h-name"><span class="ln"><span>Диля</span></span><span class="ln"><span>Шайхисламова</span></span></h1>
-      <p class="h-desc">Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов, по восьми предметам.</p>
+      <p class="h-desc">Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов.</p>
       <div class="h-actions">
         <a href="#projects" class="btn btn-primary">Мои проекты <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         <a href="#method" class="btn btn-line">Как мы учим</a>
       </div>
     </div>
 
-    <div class="h-facts"><div class="tile fact"><span class="fact-num">200+</span><p>учеников прошли через нашу команду</p></div><div class="tile fact"><span class="fact-num">14</span><p>преподавателей в команде</p></div><div class="tile fact"><span class="fact-num">8</span><p>предметов — от математики до истории</p></div></div>
+    <figure class="tile h-photo"><svg class="portrait" viewBox="3 0 522 1168" preserveAspectRatio="xMidYMin slice" role="img" aria-label="Диля Шайхисламова"><image href="images/dilya-shaykhislamova/portraits.jpg" width="1280" height="1172"/></svg></figure>
+    <div class="h-facts"><div class="tile fact"><span class="fact-num">200+</span><p>учеников прошли через нашу команду</p></div><div class="tile fact"><span class="fact-num">14</span><p>преподавателей в команде</p></div></div>
   </div>
 </section>
 
 <section class="sec" id="projects">
   <div class="wrap">
     <div class="sec-head"><div><h2 class="sec-title">Проекты</h2></div></div>
-    <div class="projects" data-items="2"><article class="proj rv proj-school"><div class="proj-top"><div><h3>Онлайн-команда репетиторов</h3></div></div><p class="proj-desc">С 2025 года мы работаем как команда репетиторов, а сейчас я оформляю образовательную лицензию. Готовим к ОГЭ и ЕГЭ по всем основным предметам — математике, информатике, физике, русскому и английскому, биологии, обществознанию и истории, — помогаем школьникам с учёбой и студентам с вузовскими предметами. Занятия онлайн, индивидуально и в группах. Моя роль — собеседую и подбираю преподавателей, держу план и качество занятий.</p><div class="proj-stats"><div><div class="ps-num">с 2025</div><div class="ps-label">года работаем командой</div></div><div><div class="ps-num">14</div><div class="ps-label">преподавателей</div></div><div><div class="ps-num metric-prose">от дошкольников до студентов</div><div class="ps-label">с кем работаем</div></div></div></article><article class="proj rv proj-science"><div class="proj-top"><div><h3>Опыт в бизнесе до образования</h3></div></div><p class="proj-desc">До преподавания я работала инженером-сметчиком в «Роснефти», закупщиком и экономистом, немного выстраивала процессы в строительной компании, параллельно училась в аспирантуре и писала научные статьи. Этот опыт помогает мне смотреть на образовательный проект как на бизнес: со сметой, процессами и цифрами.</p></article></div>
+    <div class="projects" data-items="2"><article class="proj rv proj-school"><div class="proj-top"><div><h3>Онлайн-команда репетиторов</h3></div></div><p class="proj-desc">С 2025 года мы работаем как команда репетиторов. Готовим к ОГЭ и ЕГЭ по всем основным предметам — математике, информатике, физике, русскому и английскому, биологии, обществознанию и истории, — помогаем школьникам с учёбой и студентам с вузовскими предметами. Занятия онлайн, индивидуально и в группах. Моя роль — собеседую и подбираю преподавателей, держу план и качество занятий.</p><div class="proj-stats"><div><div class="ps-num">с 2025</div><div class="ps-label">года работаем командой</div></div><div><div class="ps-num">14</div><div class="ps-label">преподавателей</div></div><div><div class="ps-num metric-prose">от дошкольников до студентов</div><div class="ps-label">с кем работаем</div></div></div></article><article class="proj rv proj-science"><div class="proj-top"><div><h3>Опыт в бизнесе до образования</h3></div></div><p class="proj-desc">До преподавания я работала инженером-сметчиком в «Роснефти», закупщиком и экономистом, немного выстраивала процессы в строительной компании, параллельно училась в аспирантуре и писала научные статьи. Этот опыт помогает мне смотреть на образовательный проект как на бизнес: со сметой, процессами и цифрами.</p></article></div>
   </div>
 </section>
 
 <section class="sec" id="about">
   <div class="wrap"><div class="sec-head"><div><h2 class="sec-title">Обо мне</h2></div></div></div>
   <div class="wrap about">
-    <div></div>
+    <div class="about-photo"><svg class="portrait" viewBox="544 4 358 562" preserveAspectRatio="xMidYMin slice" role="img" aria-label="Диля Шайхисламова"><image href="images/dilya-shaykhislamova/portraits.jpg" width="1280" height="1172"/></svg></div>
     <div>
       <p class="about-lead">Филолог и инженер-экономист по образованию, преподаватель по случаю, предприниматель по выбору.</p>
       <p class="about-body">До 9 класса я учила математику на башкирском языке, а с 10-го — на русском, и перестала понимать, что происходит на уроках. Учитель в старших классах был очень жёстким — я даже падала в обмороки. Но смогла себя побороть, разобраться в математике и понять её.</p><p class="about-body">После университета я несколько лет работала в образовании и быстро ушла: формальностей было больше, чем детей. Потом были «Роснефть», аспирантура и декрет. Пособия на учёбу не хватало, и я начала помогать школьникам с домашними заданиями. Заметила, что у всех сложности с математикой, — так начала её преподавать. Аспирантуру в итоге оставила и занялась своим делом.</p><p class="about-body">Недавно я поняла, почему ко мне приходит так много детей, на которых давили учителя: я собираю вокруг себя тех, кому, как и мне когда-то, не к кому было пойти за помощью.</p><blockquote class="x-quote"><p>Нет проблем, которые невозможно решить</p><cite>Диля Шайхисламова</cite></blockquote><p class="about-body">Живу в Нижневартовске, работаю онлайн. Всё это время меня очень поддерживает муж. В свободное время — туризм, иногда рисую, люблю готовить, хочу начать шить декоративные подушки.</p>
-      <ol class="timeline"><li class="tl rv"><span class="tl-year"></span><div><h3>ЧелГУ, филологический факультет</h3><p>Челябинск. После университета — первые годы работы в образовании.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>ЮУрГУ, инженерно-экономический факультет</h3><p>Второе образование.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>«Роснефть» и аспирантура</h3><p>Инженер-сметчик, закупщик, экономист. Научные статьи.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>Первые ученики</h3><p>В декрете — помощь с домашними заданиями, потом математика.</p></div></li><li class="tl rv"><span class="tl-year">2025</span><div><h3>Команда репетиторов</h3><p>Сейчас — 14 преподавателей и оформление лицензии.</p></div></li></ol>
+      <ol class="timeline"><li class="tl rv"><span class="tl-year"></span><div><h3>ЧелГУ, филологический факультет</h3><p>Челябинск. После университета — первые годы работы в образовании.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>ЮУрГУ, инженерно-экономический факультет</h3><p>Второе образование.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>«Роснефть» и аспирантура</h3><p>Инженер-сметчик, закупщик, экономист. Научные статьи.</p></div></li><li class="tl rv"><span class="tl-year"></span><div><h3>Первые ученики</h3><p>В декрете — помощь с домашними заданиями, потом математика.</p></div></li><li class="tl rv"><span class="tl-year">2025</span><div><h3>Команда репетиторов</h3><p>Сейчас в команде 14 преподавателей.</p></div></li></ol>
     </div>
   </div>
 </section>
@@ -623,13 +642,25 @@ p { margin: 0; }
 
 
 
+<section class="sec" id="documents">
+  <div class="wrap">
+    <div class="sec-head"><h2 class="sec-title">Документы</h2></div>
+    <div class="tile doc-list">
+      <a href="documents/dilya-shaykhislamova/program.docx" download><span>Дополнительная общеобразовательная общеразвивающая программа</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
+      <a href="documents/dilya-shaykhislamova/education.docx" download><span>Положение об организации образовательной деятельности</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
+      <a href="documents/dilya-shaykhislamova/student-rules.docx" download><span>Правила внутреннего распорядка для обучающихся</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
+      <a href="documents/dilya-shaykhislamova/privacy.docx" download><span>Политика конфиденциальности в отношении обработки персональных данных</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
+      <a href="documents/dilya-shaykhislamova/consent.docx" download><span>Согласие на обработку персональных данных</span><span class="doc-type">DOCX <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></span></a>
+    </div>
+  </div>
+</section>
 </main>
 
 <footer class="foot">
   <div class="wrap">
     <div class="foot-in">
-      <div><div class="foot-name">Диля<br>Шайхисламова</div><p>Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов, по восьми предметам.</p></div>
-      <div class="foot-col"><h4 class="mono">Разделы</h4><a href="#projects">Проекты</a><a href="#about">Обо мне</a></div>
+      <div><div class="foot-name">Диля<br>Шайхисламова</div><p>Основатель онлайн-команды репетиторов и бывший инженер-сметчик «Роснефти». Строю образовательный проект, где учат без давления и всегда по плану: от дошкольников до студентов.</p></div>
+      <div class="foot-col"><h4 class="mono">Разделы</h4><a href="#projects">Проекты</a><a href="#about">Обо мне</a><a href="#method">Как мы учим</a><a href="#documents">Документы</a></div>
 
     </div>
     <div class="foot-bottom"><span>© <span data-year>2026</span> Диля Шайхисламова</span><span class="x-req"></span></div>
