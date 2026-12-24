@@ -1,3 +1,4 @@
+import { cabinetFetch } from "../cabinet-admin/transport.ts";
 import type { TutorProfile } from "./tutor-profile-model.ts";
 export type PreviewDaily = {
   date: string;
@@ -174,7 +175,7 @@ export function setPreviewData(data: PreviewSnapshot, credential: string) {
   password = credential;
 }
 export async function readPreviewChat(id: string, signal?: AbortSignal): Promise<PreviewMessage[]> {
-  const response = await fetch(
+  const response = await cabinetFetch(
     `/api/${snapshot?.workspaceId ? "cabinet" : "demo"}/chat?id=${encodeURIComponent(id)}`,
     {
       headers: { "x-demo-password": password },
@@ -294,7 +295,7 @@ export async function refreshLivePreview(signal?: AbortSignal) {
     for (const section of ["ads", "autoload", "chats", "metrics"]) {
       if (signal?.aborted) return;
       try {
-        const response = await fetch(`/api/demo/live?section=${section}`, {
+        const response = await cabinetFetch(`/api/demo/live?section=${section}`, {
           headers: { "x-demo-password": password },
           cache: "no-store",
           credentials: "same-origin",
@@ -414,7 +415,7 @@ export async function readLiveMessages(id: string, offset = 0, signal?: AbortSig
       coverage: { complete: false, nextOffset: null, truncated: false },
     };
   }
-  const response = await fetch(
+  const response = await cabinetFetch(
     `/api/demo/live?section=messages&id=${encodeURIComponent(id)}&offset=${offset}`,
     {
       headers: { "x-demo-password": password },
@@ -444,7 +445,7 @@ export async function moreLiveChats() {
   if (!snapshot) return;
   const offset = snapshot.live?.chats?.coverage?.nextOffset;
   if (offset == null) return;
-  const response = await fetch(`/api/demo/live?section=chats&offset=${offset}`, {
+  const response = await cabinetFetch(`/api/demo/live?section=chats&offset=${offset}`, {
     headers: { "x-demo-password": password },
     credentials: "same-origin",
     cache: "no-store",

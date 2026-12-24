@@ -58,6 +58,7 @@ const staffRoute = createRoute({
   component: StaffAccess,
 });
 const router = createRouter({
+  basepath: import.meta.env.BASE_URL,
   routeTree: rootRoute.addChildren([
     indexRoute,
     adminRoute,

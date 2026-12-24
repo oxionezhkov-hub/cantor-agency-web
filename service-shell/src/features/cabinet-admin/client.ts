@@ -1,9 +1,10 @@
+import { cabinetFetch } from "../cabinet-admin/transport.ts";
 export async function cabinetRequest<T>(
   path: string,
   body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await cabinetFetch(path, {
     cache: "no-store",
     credentials: "same-origin",
     signal,

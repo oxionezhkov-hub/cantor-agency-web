@@ -1,3 +1,4 @@
+import { cabinetFetch } from "../cabinet-admin/transport.ts";
 import { useState, type FormEvent } from "react";
 
 type Portrait = { uploadedAt: string };
@@ -57,7 +58,7 @@ export function CabinetPortrait({
     setError("");
     try {
       const body = await encodePortrait(file);
-      const response = await fetch(endpoint + "/portrait", {
+      const response = await cabinetFetch(endpoint + "/portrait", {
         method: "PUT",
         headers: { "content-type": "image/jpeg" },
         body,

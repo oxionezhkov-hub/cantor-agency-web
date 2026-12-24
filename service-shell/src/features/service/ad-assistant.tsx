@@ -1,3 +1,4 @@
+import { cabinetUrl, cabinetFetch } from "../cabinet-admin/transport.ts";
 import { campaignSuggestionUrl, getPreviewData } from "./preview-data";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ImagePlus, Sparkles } from "lucide-react";
@@ -19,7 +20,7 @@ async function generate(input: object) {
   if (getPreviewData()?.sandbox)
     throw Error("Для тестового объявления можно заполнить бриф или собрать обложку по шаблону.");
 
-  const response = await fetch(campaignSuggestionUrl(), {
+  const response = await cabinetFetch(campaignSuggestionUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
@@ -552,7 +553,7 @@ export function AdAssistant({
                       setPhoto(url);
                     }}
                   >
-                    <img src={url} alt="" />
+                    <img crossOrigin="use-credentials" src={cabinetUrl(url)} alt="" />
                   </button>
                 ))}
               </div>
@@ -579,7 +580,7 @@ export function AdAssistant({
                       setPhoto(url);
                     }}
                   >
-                    <img src={url} alt="" />
+                    <img crossOrigin="use-credentials" src={cabinetUrl(url)} alt="" />
                   </button>
                 ))}
               </div>

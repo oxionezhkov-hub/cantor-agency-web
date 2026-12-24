@@ -1,3 +1,4 @@
+import { cabinetUrl } from "../cabinet-admin/transport.ts";
 import { useEffect, useState } from "react";
 import { SECTIONS } from "../service/sections";
 import {
@@ -217,7 +218,7 @@ function QueueItem({ comment, refresh }: { comment: Comment; refresh: () => void
         </p>
       </details>
       {comment.text && <p className="commenter-text">{comment.text}</p>}
-      {comment.hasAudio && <audio controls preload="none" src={`${base}/audio`} />}
+      {comment.hasAudio && <audio controls preload="none" crossOrigin="use-credentials" src={cabinetUrl(`${base}/audio`)} />}
       {comment.transcriptionStatus && (
         <div className="comment-queue-transcript">
           <small>{transcriptStatus[comment.transcriptionStatus]}</small>
@@ -237,7 +238,7 @@ function QueueItem({ comment, refresh }: { comment: Comment; refresh: () => void
         <details onToggle={(event) => setShowShot(event.currentTarget.open)}>
           <summary>Снимок экрана</summary>
           {showShot && (
-            <img src={`${base}/screenshot`} alt="Снимок видимой области на момент выбора точки" />
+            <img crossOrigin="use-credentials" src={cabinetUrl(`${base}/screenshot`)} alt="Снимок видимой области на момент выбора точки" />
           )}
         </details>
       )}

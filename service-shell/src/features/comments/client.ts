@@ -1,3 +1,4 @@
+import { cabinetFetch } from "../cabinet-admin/transport.ts";
 import type { SectionId } from "../service/sections";
 
 export const COMMENTS = "/api/cabinet/comments";
@@ -47,7 +48,7 @@ export class CommentError extends Error {
   }
 }
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { ...init, cache: "no-store", credentials: "same-origin" });
+  const response = await cabinetFetch(path, { ...init, cache: "no-store", credentials: "same-origin" });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.ok)
     throw new CommentError(response.status, result?.error || "unavailable");

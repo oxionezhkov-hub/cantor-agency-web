@@ -1,3 +1,4 @@
+import { cabinetUrl } from "../cabinet-admin/transport.ts";
 import { StaffCabinetSwitcher, type StaffCabinetSwitcherProps } from "./StaffCabinetSwitcher";
 import { SidebarFunds } from "./SidebarFunds";
 import { SETTINGS_PAGES, settingsPage } from "../cabinet/settings-model";
@@ -158,7 +159,7 @@ export function Shell({
       <span className="profile-avatar">
         {tutorAvatarUrl ? (
           <img
-            src={tutorAvatarUrl}
+            crossOrigin="use-credentials" src={cabinetUrl(tutorAvatarUrl)}
             alt=""
             style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
           />
@@ -190,10 +191,10 @@ export function Shell({
       </a>
       <aside className="service-sidebar">
         <div className="service-mobile-header">
-          <a href="/?section=today" className="service-brand" aria-label="Авито — главная">
+          <a href="?section=today" className="service-brand" aria-label="Авито — главная">
             <img
               className="service-brand-logo"
-              src="/images/brand/logo.svg"
+              src={import.meta.env.BASE_URL + "images/brand/logo.svg"}
               alt=""
               width="48"
               height="30"

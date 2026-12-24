@@ -1,3 +1,4 @@
+import { cabinetUrl } from "../cabinet-admin/transport.ts";
 import {
   readSandbox,
   retrySandbox,
@@ -894,7 +895,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               <div className="aw-photo-grid">
                 {edit.photos.map((url, i) => (
                   <div className="aw-photo" key={`${url}-${i}`}>
-                    <img src={url} alt={`Фотография ${i + 1}`} />
+                    <img crossOrigin="use-credentials" src={cabinetUrl(url)} alt={`Фотография ${i + 1}`} />
                     <div>
                       <button
                         aria-label={`Переместить фото ${i + 1} влево`}
@@ -1118,7 +1119,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           </div>
           <div className="aw-preview-image">
             {edit.photos[photoIndex % edit.photos.length] ? (
-              <img src={edit.photos[photoIndex % edit.photos.length]} alt="Фотография объявления" />
+              <img crossOrigin="use-credentials" src={cabinetUrl(edit.photos[photoIndex % edit.photos.length])} alt="Фотография объявления" />
             ) : (
               <ImagePlus size={36} />
             )}
@@ -1406,7 +1407,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
                       <button className="aw-ad" onClick={() => open(a)}>
                         <span className={`aw-thumb aw-thumb-${i % 3}`}>
                           {a.photos[0] ? (
-                            <img src={a.photos[0]} alt="" />
+                            <img crossOrigin="use-credentials" src={cabinetUrl(a.photos[0])} alt="" />
                           ) : getPreviewData() ? (
                             <ImagePlus size={20} />
                           ) : (
@@ -1443,7 +1444,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
                       {getPreviewData()?.ads.find((item) => item.id === a.id)?.autoloadError && (
                         <a
                           className="aw-text-link aw-autoload-error"
-                          href="/?section=ads&focus=feeds"
+                          href="?section=ads&focus=feeds"
                           title={
                             getPreviewData()!.ads.find((item) => item.id === a.id)!.autoloadError
                           }

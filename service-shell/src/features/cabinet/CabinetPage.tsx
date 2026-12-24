@@ -1,3 +1,4 @@
+import { cabinetUrl } from "../cabinet-admin/transport.ts";
 import {
   retrySandbox,
   updateSandbox,
@@ -332,7 +333,7 @@ export function CabinetPage({
               <div className="st-account-avatar">
                 {source?.tutorAvatarUrl && !avatarFailed ? (
                   <img
-                    src={source.tutorAvatarUrl}
+                    crossOrigin="use-credentials" src={cabinetUrl(source.tutorAvatarUrl)}
                     alt={source?.tutor || sampleCabinet.tutor}
                     onError={() => setAvatarFailed(true)}
                   />

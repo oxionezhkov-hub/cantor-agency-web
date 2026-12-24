@@ -1,3 +1,4 @@
+import { cabinetUrl } from "../cabinet-admin/transport.ts";
 import {
   createContext,
   useContext,
@@ -553,7 +554,7 @@ function Commenter({ location, state }: { location: Location; state: CommenterSt
           <small>{STATUSES[selected.status]}</small>
           {selected.text && <p className="commenter-text">{selected.text}</p>}
           {selected.hasAudio && (
-            <audio controls preload="none" src={`${COMMENTS}/${selected.id}/audio`} />
+            <audio controls preload="none" crossOrigin="use-credentials" src={cabinetUrl(`${COMMENTS}/${selected.id}/audio`)} />
           )}
           {selected.transcript && <p className="commenter-text">{selected.transcript}</p>}
         </section>
