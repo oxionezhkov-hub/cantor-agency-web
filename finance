@@ -597,7 +597,6 @@ V.overview=()=>{
     <div class="ln"><span>Расчётный остаток</span><span class="num">${rub(c.calc)}</span></div>
     ${c.snap!=null?`<div class="ln"><span>Разница</span><span class="num">${rub(c.diff)}</span></div>`:''}
   </div>`}).join('')}</div>
-  ${olegReconciliation()}
   <div class="kpis">
     <div class="kpi"><span class="l">Запас</span><span class="v ${cash/burn<3?'warn':''}">${(cash/burn).toFixed(1).replace('.',',')} мес</span></div>
     <div class="kpi"><span class="l">Выручка</span><span class="v">${rub(ytdRev)}</span></div>
@@ -624,7 +623,8 @@ V.overview=()=>{
       ${barsChart(MONTHS.slice(2).map(m=>({m,bars:[{v:PP[m]?PP[m].np:0,color:'var(--faint)',op:.6,name:'План'},{v:m<=CUR?P[m].np:0,color:'var(--blue)',name:'Факт'}]})),{h:220})}
       ${legend([['var(--faint)','План'],['var(--blue)','Факт']])}</div></section>
   </div>
-  ${beBlock()}`
+  ${beBlock()}
+  ${olegReconciliation()}`
 };
 function opRow(o){return `<div class="row"><div class="main"><div class="t">${esc(o.n)}</div><div class="m">${dt(o.d)} · ${esc(o.acc||'счёт не указан')} · ${esc(o.cat)}</div></div><span class="amt ${o.amt>0?'amt-in':'amt-out'}">${o.amt>0?'+':''}${rub(o.amt)}</span></div>`}
 
