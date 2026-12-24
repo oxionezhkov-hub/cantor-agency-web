@@ -1,3 +1,4 @@
+import { appPath } from "./paths";
 import { cabinetRequest } from "./client";
 
 export type StaffCabinet = { id: string; name: string; sandbox?: boolean };
@@ -47,11 +48,11 @@ export function followStaffSession(reload: () => void) {
 export async function activateStaffCabinet(workspaceId: string) {
   await cabinetRequest<StaffSession>("/api/staff/switch", { workspaceId });
   notifyStaffSessionChanged();
-  window.location.replace("/");
+  window.location.replace(appPath("/"));
 }
 
 export async function endStaffSession() {
   await cabinetRequest("/api/staff/logout", {});
   notifyStaffSessionChanged();
-  window.location.replace("/staff");
+  window.location.replace(appPath("/"));
 }

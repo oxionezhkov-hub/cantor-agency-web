@@ -532,3 +532,22 @@
   color: var(--cabinet-muted);
   font-size: 13px;
 }
+
+.cabinet-credentials {
+  border-block-start: 1px solid var(--cabinet-line);
+  margin-block: 18px;
+  padding-top: 16px;
+  overflow-wrap: anywhere;
+}
+.credential-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 12px;
+}
+.cabinet-credentials .cabinet-button {
+  white-space: normal;
+}
+.cabinet-accounts .cabinet-inactive {
+  font-weight: 650;
+  color: #9a271c;
+}

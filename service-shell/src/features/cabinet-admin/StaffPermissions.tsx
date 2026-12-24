@@ -1,10 +1,12 @@
+import { CredentialsForm } from "./Credentials";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { Copy, Plus, Search, UserRound } from "lucide-react";
+import { Plus, Search, UserRound } from "lucide-react";
 import { cabinetRequest } from "./client";
 
 type Scope = "none" | "assigned" | "all";
 type Staff = {
+  login: string | null;
   id: string;
   name: string;
   trackerAssigneeId: string | null;
@@ -14,7 +16,7 @@ type Staff = {
 };
 type Assignee = { id: string; name: string };
 type StaffDirectory = { staff: Staff[]; assignees: Assignee[] };
-type Issue = { link: Staff; token?: string };
+type Issue = { link: Staff };
 type Editor = Pick<Staff, "name" | "trackerAssigneeId" | "admin" | "cabinetScope">;
 const endpoint = "/api/admin/staff";
 const scopes: Record<Scope, string> = {
@@ -32,8 +34,6 @@ export function StaffPermissions() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Editor>(blank);
   const [query, setQuery] = useState("");
-  const [issue, setIssue] = useState<Issue | null>(null);
-  const [copyState, setCopyState] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -59,9 +59,8 @@ export function StaffPermissions() {
   }, [refresh]);
 
   function choose(member: Staff | null) {
-    setIssue(null);
     setSaved("");
-    setCopyState("");
+
     setError("");
     setSelected(member);
     setEditing(true);
@@ -81,9 +80,9 @@ export function StaffPermissions() {
     if (busy) return;
     setBusy(true);
     setError("");
-    setIssue(null);
+
     setSaved("");
-    setCopyState("");
+
     try {
       const updated = await cabinetRequest<Issue>(endpoint, {
         action,
@@ -106,9 +105,13 @@ export function StaffPermissions() {
       } else {
         setRefresh((value) => value + 1);
       }
-      if (updated.token) setIssue(updated);
+
       setSaved(
-        action === "revoke" ? "Доступ отозван." : action === "update" ? "Права сохранены." : "",
+        action === "revoke"
+          ? "Доступ отозван."
+          : action === "create"
+            ? "Сотрудник добавлен. Создайте данные для входа."
+            : "Права сохранены.",
       );
     } catch (error) {
       setError((error as Error).message);
@@ -130,22 +133,6 @@ export function StaffPermissions() {
   const options = directory?.assignees ?? [];
   const selectedAssigneeMissing =
     form.trackerAssigneeId && !options.some(({ id }) => id === form.trackerAssigneeId);
-
-  let issuedUrl = "";
-  if (issue?.token) {
-    const link = new URL("/staff", location.origin);
-    link.hash = new URLSearchParams({ access: issue.token }).toString();
-    issuedUrl = link.href;
-  }
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(issuedUrl);
-      setCopyState("Ссылка скопирована.");
-    } catch {
-      setCopyState("Выделите ссылку в поле и скопируйте вручную.");
-    }
-  }
 
   return (
     <section aria-labelledby="staff-heading">
@@ -290,7 +277,7 @@ export function StaffPermissions() {
               <div className="cabinet-row-actions staff-editor-actions">
                 {!selected?.revokedAt && (
                   <button className="cabinet-button primary" disabled={busy || !form.name.trim()}>
-                    {selected ? "Сохранить права" : "Выдать именную ссылку"}
+                    {selected ? "Сохранить права" : "Добавить сотрудника"}
                   </button>
                 )}
                 <button
@@ -299,7 +286,7 @@ export function StaffPermissions() {
                   disabled={busy}
                   onClick={() => {
                     setEditing(false);
-                    setIssue(null);
+
                     setSelected(null);
                     setSaved("");
                     setError("");
@@ -311,14 +298,16 @@ export function StaffPermissions() {
             </form>
             {selected && (
               <div className="staff-link-actions">
-                <button
-                  type="button"
-                  className="cabinet-button"
-                  disabled={busy}
-                  onClick={() => void change("reissue")}
-                >
-                  {selected.revokedAt ? "Восстановить доступ" : "Перевыпустить ссылку"}
-                </button>
+                {selected.revokedAt && (
+                  <button
+                    type="button"
+                    className="cabinet-button"
+                    disabled={busy}
+                    onClick={() => void change("reissue")}
+                  >
+                    Восстановить доступ
+                  </button>
+                )}
                 {!selected.revokedAt && (
                   <AlertDialog.Root>
                     <AlertDialog.Trigger asChild>
@@ -331,7 +320,7 @@ export function StaffPermissions() {
                       <AlertDialog.Content className="cabinet-auth staff-confirm">
                         <AlertDialog.Title>Отозвать доступ?</AlertDialog.Title>
                         <AlertDialog.Description>
-                          Именная ссылка и действующие сеансы сотрудника будут отключены.
+                          Сотрудник потеряет доступ, действующие сеансы завершатся.
                         </AlertDialog.Description>
                         <div className="staff-link-actions">
                           <AlertDialog.Cancel asChild>
@@ -356,17 +345,27 @@ export function StaffPermissions() {
               </div>
             )}
             {saved && <p role="status">{saved}</p>}
-            {issuedUrl && (
-              <div className="staff-issued">
-                <label>
-                  Именная ссылка
-                  <input value={issuedUrl} readOnly onFocus={(event) => event.target.select()} />
-                </label>
-                <button type="button" className="cabinet-button" onClick={() => void copy()}>
-                  <Copy size={16} aria-hidden="true" /> Скопировать
-                </button>
-                {copyState && <p role="status">{copyState}</p>}
-              </div>
+            {selected && !selected.revokedAt && (
+              <CredentialsForm
+                key={selected.id}
+                fullName={selected.name}
+                login={selected.login}
+                endpoint={endpoint}
+                staffId={selected.id}
+                onIssued={(login) => {
+                  setSelected((prev) => (prev?.id === selected.id ? { ...prev, login } : prev));
+                  setDirectory(
+                    (prev) =>
+                      prev && {
+                        ...prev,
+                        staff: prev.staff.map((person) =>
+                          person.id === selected.id ? { ...person, login } : person,
+                        ),
+                      },
+                  );
+                  setSaved("");
+                }}
+              />
             )}
           </section>
         )}

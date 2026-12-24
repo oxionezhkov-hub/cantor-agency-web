@@ -1,3 +1,4 @@
+import { appPath } from "./paths";
 import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { ServiceLoading } from "../service/ServiceLoading";
@@ -6,25 +7,10 @@ import {
   activateStaffCabinet,
   endStaffSession,
   followStaffSession,
-  notifyStaffSessionChanged,
   type StaffSession,
 } from "./staff-switch";
 import "./cabinet-admin.css";
 import "../service/staff-cabinet-switcher.css";
-
-const staffClaim = (() => {
-  if (typeof window === "undefined" || location.pathname !== "/staff") return null;
-  const token = new URLSearchParams(location.hash.slice(1)).get("access");
-  if (token === null) return null;
-  history.replaceState(history.state, "", location.pathname + location.search);
-  return cabinetRequest<StaffSession>("/api/staff/exchange", { token }).then(
-    (session) => {
-      notifyStaffSessionChanged();
-      return { session, error: "" };
-    },
-    (error: Error) => ({ session: null, error: error.message }),
-  );
-})();
 
 export function StaffAccess() {
   const [session, setSession] = useState<StaffSession | null>(null);
@@ -35,21 +21,19 @@ export function StaffAccess() {
   useEffect(() => followStaffSession(() => window.location.reload()), []);
   useEffect(() => {
     const controller = new AbortController();
-    const lookup =
-      staffClaim ??
-      cabinetRequest<StaffSession>("/api/staff/session", undefined, controller.signal).then(
-        (session) => ({ session, error: "" }),
-        (error: Error) => ({
-          session: null,
-          error: error instanceof CabinetError && error.status === 401 ? "" : error.message,
-        }),
-      );
+    const lookup = cabinetRequest<StaffSession>(
+      "/api/staff/session",
+      undefined,
+      controller.signal,
+    ).then(
+      (session) => ({ session, error: "" }),
+      (error: Error) => ({
+        session: null,
+        error: error instanceof CabinetError && error.status === 401 ? "" : error.message,
+      }),
+    );
     lookup.then(({ session, error }) => {
       if (controller.signal.aborted) return;
-      if (session?.activeCabinetId && staffClaim) {
-        window.location.replace("/");
-        return;
-      }
       setSession(session);
       setError(error);
       setChecking(false);
@@ -90,7 +74,7 @@ export function StaffAccess() {
             ))}
           </ul>
           {session.admin && (
-            <a className="cabinet-button" href="/admin">
+            <a className="cabinet-button" href={appPath("/admin")}>
               Открыть админку
             </a>
           )}
@@ -104,7 +88,9 @@ export function StaffAccess() {
           </button>
         </>
       ) : (
-        <p>Откройте именную ссылку сотрудника, которую выдал владелец.</p>
+        <a className="cabinet-button primary" href={appPath("/")}>
+          Войти по логину и паролю
+        </a>
       )}
       {busy && <p role="status">Загрузка…</p>}
       {error && (

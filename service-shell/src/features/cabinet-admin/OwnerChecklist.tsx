@@ -1,3 +1,4 @@
+import { appPath } from "./paths";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUpRight, Pencil, Plus } from "lucide-react";
 import { ServiceSelect } from "../service/service-controls";
@@ -118,13 +119,13 @@ function Checklist({ workspace }: { workspace: string }) {
             <progress aria-label="Прогресс проверок" value={done} max={items.length} />
           </div>
           <div className="owner-checklist-links">
-            <a href={"/admin" + scope}>
+            <a href={appPath("/admin" + scope)}>
               Подключение и доступ <ArrowUpRight size={14} />
             </a>
-            <a href={"/cabinet" + scope}>
+            <a href={appPath("/cabinet" + scope)}>
               Вход в кабинет <ArrowUpRight size={14} />
             </a>
-            <a href="/admin/comments">
+            <a href={appPath("/admin/comments")}>
               Комментарии <ArrowUpRight size={14} />
             </a>
           </div>

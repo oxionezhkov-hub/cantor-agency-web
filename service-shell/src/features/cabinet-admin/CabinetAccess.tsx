@@ -1,11 +1,14 @@
+import { appPath } from "./paths";
 import { refreshSandbox } from "../service/sandbox-state.ts";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { ServiceLoading } from "../service/ServiceLoading";
 import { PreviewAccess } from "../service/PreviewAccess";
+import { ServiceLoading } from "../service/ServiceLoading";
+
 import { PREVIEW_EVENT, setPreviewData, type PreviewSnapshot } from "../service/preview-data";
 import type { SectionId } from "../service/sections";
 import { CabinetError, cabinetRequest } from "./client";
 import {
+  notifyStaffSessionChanged,
   activateStaffCabinet,
   endStaffSession,
   followStaffSession,
@@ -26,39 +29,21 @@ type Snapshot = PreviewSnapshot & {
   importStatus?: { status: "queued" | "running" | "partial" | "ready" | "failed" };
 };
 
-const claim = (() => {
-  if (typeof window === "undefined" || location.pathname !== "/cabinet") return null;
-  const token = new URLSearchParams(location.hash.slice(1)).get("access");
-  if (token === null) return null;
-  const workspaceId = new URLSearchParams(location.search).get("workspace");
-  history.replaceState(history.state, "", location.pathname + location.search);
-  return cabinetRequest<Identity>("/api/cabinet/exchange", { workspaceId, token }).then(
-    (identity) => ({ identity, error: "" }),
-    (error: Error) => ({ identity: null, error: error.message }),
-  );
-})();
 export function CabinetAccess({ entry = false, ...props }: ViewProps & { entry?: boolean }) {
-  const invite = new URLSearchParams(location.search).get("workspace") || "";
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [staff, setStaff] = useState<StaffSession | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
-  const [sessionEnded, setSessionEnded] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (entry) return;
     return followStaffSession(() => window.location.reload());
   }, [entry]);
   useEffect(() => {
     const controller = new AbortController();
-    if (entry && claim) {
-      claim.then(({ identity, error }) => {
-        if (controller.signal.aborted) return;
-        setIdentity(identity);
-        setError(error);
-        setChecking(false);
-      });
-      return () => controller.abort();
+    if (new URLSearchParams(location.hash.slice(1)).has("access")) {
+      history.replaceState(history.state, "", location.pathname + location.search);
     }
     const getStaff = entry
       ? Promise.resolve(null)
@@ -79,20 +64,20 @@ export function CabinetAccess({ entry = false, ...props }: ViewProps & { entry?:
     Promise.all([getStaff, getCabinet]).then(([staff, { identity: session, error }]) => {
       if (controller.signal.aborted) return;
       if (staff && (!session || staff.activeCabinetId !== session.workspaceId)) {
-        window.location.replace("/staff");
+        window.location.replace(appPath("/staff"));
         return;
       }
       setStaff(staff);
-      if (session && (!invite || session.workspaceId === invite)) setIdentity(session);
+      if (session) setIdentity(session);
       setError(error);
       setChecking(false);
     });
     return () => controller.abort();
-  }, [invite, entry]);
+  }, [entry]);
   useEffect(() => {
     if (!identity || identity.mustChangePassword) return;
     if (entry) {
-      location.replace("/");
+      location.replace(appPath("/"));
       return;
     }
     const controller = new AbortController();
@@ -115,12 +100,11 @@ export function CabinetAccess({ entry = false, ...props }: ViewProps & { entry?:
           if (controller.signal.aborted) return;
           if (e instanceof CabinetError && [401, 403].includes(e.status)) {
             if (staff) {
-              window.location.replace("/staff");
+              window.location.replace(appPath("/staff"));
               return;
             }
             setSnapshot(null);
             setIdentity(null);
-            setSessionEnded(true);
           }
           setError(e.message);
         });
@@ -133,7 +117,8 @@ export function CabinetAccess({ entry = false, ...props }: ViewProps & { entry?:
     };
   }, [identity, entry, staff]);
   if (checking) return <ServiceLoading />;
-  if (!identity && !entry && !sessionEnded) return <PreviewAccess {...props} />;
+  if (!identity && !entry && location.hostname === "cantor-service-preview.oxion-ezhkov.workers.dev")
+    return <PreviewAccess {...props} />;
   if (identity && !identity.mustChangePassword) {
     if (snapshot)
       return (
@@ -159,7 +144,8 @@ export function CabinetAccess({ entry = false, ...props }: ViewProps & { entry?:
                 }
                 cabinetRequest("/api/cabinet/logout", {})
                   .then(() => {
-                    location.replace(`/cabinet?workspace=${identity.workspaceId}`);
+                    notifyStaffSessionChanged();
+                    location.replace(appPath("/"));
                   })
                   .catch((e) => setError(e.message));
               },
@@ -183,7 +169,46 @@ export function CabinetAccess({ entry = false, ...props }: ViewProps & { entry?:
           {error}
         </p>
       )}
-      <p>Откройте именную ссылку, которую вам выдал владелец кабинета.</p>
+      <form
+        className="cabinet-form"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (busy) return;
+          const form = new FormData(event.currentTarget);
+          setBusy(true);
+          setError("");
+          try {
+            const session = await cabinetRequest<{ staff?: boolean }>("/api/cabinet/login", {
+              login: String(form.get("login")).trim(),
+              password: form.get("password"),
+            });
+            notifyStaffSessionChanged();
+            location.replace(appPath(session.staff ? "/staff" : "/"));
+          } catch (e) {
+            setError((e as Error).message);
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          Логин
+          <input
+            required
+            name="login"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="ivanov-ivan"
+          />
+        </label>
+        <label>
+          Пароль
+          <input required name="password" type="password" autoComplete="current-password" />
+        </label>
+        <button className="cabinet-button primary" disabled={busy}>
+          {busy ? "Входим…" : "Войти"}
+        </button>
+      </form>
     </main>
   );
 }

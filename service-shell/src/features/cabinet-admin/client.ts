@@ -31,6 +31,8 @@ export class CabinetError extends Error {
 }
 
 const messages: Record<string, string> = {
+  cabinet_inactive: "Кабинет отключён. Обратитесь к администратору.",
+  invalid_person_name: "Укажите фамилию и имя кириллицей или латиницей.",
   invalid_access_link: "Ссылка доступа недействительна или отозвана.",
   invalid_access_name: "Введите имя сотрудника.",
   ai_unavailable: "Подготовка ответа ИИ пока недоступна для этого кабинета.",
