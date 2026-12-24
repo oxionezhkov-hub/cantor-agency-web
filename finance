@@ -169,6 +169,14 @@ input.bal::placeholder{color:var(--faint);font-size:14px;font-family:var(--font)
 .calc label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
 .big{font-family:var(--display);font-size:28px;font-weight:700;color:var(--ink);line-height:1.2;font-variant-numeric:tabular-nums}
 .note{font-size:12.5px;color:var(--muted);line-height:1.5}
+.reconciliation{scroll-margin-top:76px}
+.reconciliation .panel-h p{margin:4px 0 0}
+.reconciliation details{margin-top:12px}
+.reconciliation summary{cursor:pointer;font-weight:600}
+.reconciliation .tw{margin-top:8px;overflow-x:auto}
+.reconciliation .tw table{min-width:500px}
+.reconciliation ul{margin:8px 0;padding-left:22px}
+.reconciliation li+li{margin-top:4px}
 .avatar{width:30px;height:30px;border-radius:50%;display:inline-grid;place-items:center;font-size:12px;font-weight:700;color:#fff;flex:none}
 .gear{width:26px;height:26px;border-radius:8px;display:inline-grid;place-items:center;color:var(--muted);vertical-align:middle;margin:-4px 6px -4px -6px}
 .gear:hover,.gear.on{background:var(--sunken);color:var(--ink)}
@@ -533,6 +541,48 @@ function beBlock(){let cum=0;const curve=FACT_MONTHS.map(m=>{const c=cf(m);cum+=
     ${legend([['var(--green)','Поток за месяц'],['var(--ink)','Накоплено',1]])}</div></section>
   </div>
 `}
+const reconciliationMoney=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:2});
+function reconciliationRub(cents){
+  return Number.isSafeInteger(cents)?reconciliationMoney.format(cents/100):'—'
+}
+function reconciliationDate(value){
+  return /^\d{4}-\d{2}-\d{2}$/.test(value||'')?value.split('-').reverse().join('.'):'—'
+}
+function olegReconciliation(){
+  const record=CFG.olegReconciliation;
+  if(!record||!Number.isSafeInteger(record.balanceCents)||!Array.isArray(record.months)||!Array.isArray(record.transfers))return '';
+  const monthRows=record.months.map(row=>`<tr>
+    <th scope="row">${esc(monthName(row.month))}</th>
+    <td class="n">${reconciliationRub(row.personalExpenseCents+row.cardExpenseCents)}</td>
+    <td class="n">${reconciliationRub(row.reimbursedCents)}</td>
+    <td class="n">${reconciliationRub(row.balanceCents)}</td></tr>`).join('');
+  const transferRows=record.transfers.map(row=>`<tr>
+    <th scope="row">${reconciliationDate(row.date)}</th><td>${esc(row.document||'—')}</td>
+    <td class="n">${reconciliationRub(row.amountCents)}</td><td>${esc(row.note||'')}</td></tr>`).join('');
+  const notes=[...(Array.isArray(record.rules)?record.rules:[]),...(Array.isArray(record.openItems)?record.openItems:[])];
+  const url=typeof record.reportUrl==='string'&&/^https:\/\/[a-z\d][a-z\d.-]*\//i.test(record.reportUrl)?record.reportUrl:'';
+  return `<section class="panel reconciliation" id="oleg-reconciliation">
+    <div class="panel-h"><div><h2>Компенсация Олегу</h2>
+    <p class="note">Сверка с ${reconciliationDate(record.from)} по ${reconciliationDate(record.asOf)}</p></div></div>
+    <div class="panel-b">
+      <div class="kpis">
+        <div class="kpi"><span class="l">Расходы</span><span class="v">${reconciliationRub(record.expenseCents)}</span></div>
+        <div class="kpi"><span class="l">Компенсировано</span><span class="v">${reconciliationRub(record.reimbursedCents)}</span></div>
+        <div class="kpi"><span class="l">Остаток к компенсации</span><span class="v">${reconciliationRub(record.balanceCents)}</span></div>
+      </div>
+      <details><summary>Суммы по месяцам</summary><div class="tw" tabindex="0">
+        <table><thead><tr><th scope="col">Месяц</th><th scope="col" class="n">Расходы</th><th scope="col" class="n">Компенсация</th><th scope="col" class="n">Накопленный остаток</th></tr></thead>
+        <tbody>${monthRows}</tbody></table>
+      </div></details>
+      <details><summary>Переводы с «Альфы» (${record.transfers.length})</summary><div class="tw" tabindex="0">
+        <table><thead><tr><th scope="col">Дата</th><th scope="col">Документ</th><th scope="col" class="n">Сумма</th><th scope="col">Назначение</th></tr></thead>
+        <tbody>${transferRows}</tbody></table>
+      </div></details>
+      <details><summary>Правила учёта и открытые вопросы</summary><ul>${notes.map(note=>`<li>${esc(note)}</li>`).join('')}</ul></details>
+      ${url?`<p class="note"><a href="${esc(url)}" target="_blank" rel="noopener">Скачать построчную сверку</a></p>`:''}
+    </div>
+  </section>`
+}
 V.overview=()=>{
   const cfs=cfAll(), cash=totalCash();
   const burn=sum(FACT_MONTHS.slice(-3).map(m=>cf(m).out))/Math.max(1,FACT_MONTHS.slice(-3).length);
@@ -547,6 +597,7 @@ V.overview=()=>{
     <div class="ln"><span>Расчётный остаток</span><span class="num">${rub(c.calc)}</span></div>
     ${c.snap!=null?`<div class="ln"><span>Разница</span><span class="num">${rub(c.diff)}</span></div>`:''}
   </div>`}).join('')}</div>
+  ${olegReconciliation()}
   <div class="kpis">
     <div class="kpi"><span class="l">Запас</span><span class="v ${cash/burn<3?'warn':''}">${(cash/burn).toFixed(1).replace('.',',')} мес</span></div>
     <div class="kpi"><span class="l">Выручка</span><span class="v">${rub(ytdRev)}</span></div>
@@ -1214,8 +1265,9 @@ async function load(){
     if(!r.data.data)return showImport();
     applyData(r.data.data);const synced=syncClients(r.data.projects,r.data.crm);loaded=true;if(synced)lastSaved='';document.getElementById('exportBtn').hidden=false;document.getElementById('sheetBtn').hidden=false;
     SHEET=r.data.sheet||{};
-    const t=lsGet('fin.tab');if(t&&TABS.some(x=>x[0]===t))tab=t;
-    render();pushExport()
+    const opensReconciliation=location.hash==='#oleg-reconciliation';
+    const t=lsGet('fin.tab');if(opensReconciliation)tab='overview';else if(t&&TABS.some(x=>x[0]===t))tab=t;
+    render();if(opensReconciliation)document.getElementById('oleg-reconciliation')?.scrollIntoView();pushExport()
   }catch(e){showGate('Нет связи с сервером')}
 }
 TOKEN=lsGet(K_AT_TOKEN)||lsGet(K_TOKEN);
