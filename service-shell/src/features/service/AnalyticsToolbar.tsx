@@ -2,15 +2,16 @@ import * as Popover from "@radix-ui/react-popover";
 import { ArrowDownToLine, CalendarDays, RotateCcw, MapPin, LayoutList } from "lucide-react";
 import { ads } from "./data.ts";
 import { ANALYTICS_CITIES, adTitleFilter, type AnalyticsRange } from "./analytics-model.ts";
-import { ServiceDatePicker, ServiceSelect } from "./service-controls.tsx";
+import type { analyticsMonth } from "./analytics-month.ts";
+import { MONTHS, ServiceDatePicker, ServiceSelect } from "./service-controls.tsx";
 import "./service-controls.css";
 
 export type AnalyticsToolbarProps = {
   from: string;
   to: string;
-  availableRange: AnalyticsRange;
-  onFromChange: (value: string) => void;
-  onToChange: (value: string) => void;
+  currentMonth: ReturnType<typeof analyticsMonth>;
+  adPeriod?: AnalyticsRange | null;
+  onChange: (range: AnalyticsRange | null) => void;
   adId: string;
   onAdChange: (value: string) => void;
   city: string;
@@ -20,15 +21,16 @@ export type AnalyticsToolbarProps = {
   invalid: boolean;
   dirty: boolean;
 };
+const shortDate = (date: string) => date.slice(8, 10) + "." + date.slice(5, 7);
 const addDay = (date: string, days: number) =>
   new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
   const {
     from,
     to,
-    availableRange,
-    onFromChange,
-    onToChange,
+    currentMonth,
+    adPeriod,
+    onChange,
     adId,
     onAdChange,
     city,
@@ -38,11 +40,8 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
     invalid,
     dirty,
   } = props;
-  const yesterday = addDay(new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10), -1);
-  const choose = (from: string, to: string) => {
-    onFromChange(from);
-    onToChange(to);
-  };
+  const { yesterday } = currentMonth;
+  const choose = (from: string, to: string) => onChange({ from, to });
   return (
     <div className="an-compact-toolbar">
       <Popover.Root>
@@ -64,8 +63,13 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
             collisionPadding={12}
             aria-label="Выбор периода"
           >
-            <ServiceDatePicker label="Начало периода" value={from} onChange={onFromChange} />
-            <ServiceDatePicker label="Конец периода" value={to} onChange={onToChange} />
+            <ServiceDatePicker label="Начало периода" value={from} onChange={(value) => choose(value, to)} />
+            <ServiceDatePicker label="Конец периода" value={to} onChange={(value) => choose(from, value)} />
+            {adPeriod && (
+              <Popover.Close className="sc-range-source" onClick={() => choose(adPeriod.from, adPeriod.to)}>
+                По объявлениям · {shortDate(adPeriod.from)} – {shortDate(adPeriod.to)}
+              </Popover.Close>
+            )}
             <Popover.Close className="sc-range-done">Готово</Popover.Close>
           </Popover.Content>
         </Popover.Portal>
@@ -73,15 +77,15 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
       <div className="an-compact-presets" aria-label="Быстрый период">
         <button
           type="button"
-          aria-pressed={from === availableRange.from && to === availableRange.to}
-          onClick={() => choose(availableRange.from, availableRange.to)}
+          aria-pressed={from === currentMonth.from && to === currentMonth.to}
+          onClick={() => onChange(null)}
         >
-          Ноябрь
+          {MONTHS[currentMonth.month]}
         </button>
         <button
           type="button"
-          aria-pressed={from === addDay(availableRange.to, -6) && to === availableRange.to}
-          onClick={() => choose(addDay(availableRange.to, -6), availableRange.to)}
+          aria-pressed={from === addDay(yesterday, -6) && to === yesterday}
+          onClick={() => choose(addDay(yesterday, -6), yesterday)}
         >
           7 дней
         </button>

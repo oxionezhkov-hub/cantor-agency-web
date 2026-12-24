@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { analyticsMonth } from "./analytics-month.ts";
+import { useMemo, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronDown, CircleHelp, TrendingUp } from "lucide-react";
 import {
   Area,
@@ -13,7 +14,7 @@ import { ads } from "./data.ts";
 import { useDemoCrm } from "./demo-crm-store.ts";
 import { leadProgress } from "./lead-workflow.ts";
 import {
-  ANALYTICS_COVERAGE,
+  type AnalyticsRange,
   adFilterLabel,
   adMatchesFilter,
   analyticsDates,
@@ -257,13 +258,13 @@ const reportHeader = [
   "Цена контакта, ₽",
 ];
 
-export function AnalyticsSection({ focus }: { focus?: string }) {
+export function AnalyticsSection({ focus, now }: { focus?: string; now: number }) {
   const { state: crm } = useDemoCrm();
   const tab = analyticsTabFromFocus(focus);
   const snapshot = getPreviewData();
-  const availableRange = snapshot?.defaultPeriod ?? ANALYTICS_COVERAGE;
-  const [from, setFrom] = useState(availableRange.from),
-    [to, setTo] = useState(availableRange.to);
+  const currentMonth = analyticsMonth(now);
+  const [selection, setSelection] = useState<AnalyticsRange | null>(null);
+  const { from, to } = selection ?? currentMonth;
   const [adId, setAdId] = useState(""),
     [city, setCity] = useState("");
   const [metric, setMetric] = useState<"views" | "shows" | "contacts" | "all">("all");
@@ -279,13 +280,13 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
   const report = useMemo(
     () =>
       buildAnalytics({
-        from: invalid ? availableRange.from : from,
-        to: invalid ? availableRange.to : to,
+        from: invalid ? currentMonth.from : from,
+        to: invalid ? currentMonth.to : to,
         adId: adId || undefined,
         city: city || undefined,
         crm,
       }),
-    [from, to, adId, city, crm, invalid, snapshot, availableRange.from, availableRange.to],
+    [from, to, adId, city, crm, invalid, snapshot, currentMonth.from, currentMonth.to],
   );
   const t = report.totals,
     c = report.crm,
@@ -293,11 +294,6 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
   const mInt = (n: number) => (hasTraffic ? integer(n) : "—"),
     mRub = (n: number | null) => (hasTraffic ? rub(n) : "—"),
     mPct = (n: number | null) => (hasTraffic ? pct(n) : "—");
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(timer);
-  }, []);
   const selectedLeads = crm.leads.filter(
     (l) =>
       !invalid &&
@@ -306,8 +302,7 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
       adMatchesFilter(l.adId, adId),
   );
   const reset = () => {
-    setFrom(availableRange.from);
-    setTo(availableRange.to);
+    setSelection(null);
     setAdId("");
     setCity("");
   };
@@ -403,9 +398,9 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
       <AnalyticsToolbar
         from={from}
         to={to}
-        availableRange={availableRange}
-        onFromChange={setFrom}
-        onToChange={setTo}
+        currentMonth={currentMonth}
+        adPeriod={snapshot?.adMetrics}
+        onChange={setSelection}
         adId={adId}
         onAdChange={setAdId}
         city={city}
@@ -413,7 +408,7 @@ export function AnalyticsSection({ focus }: { focus?: string }) {
         onReset={reset}
         onExport={exportReport}
         invalid={invalid}
-        dirty={!!(adId || city || from !== availableRange.from || to !== availableRange.to)}
+        dirty={!!(adId || city || from !== currentMonth.from || to !== currentMonth.to)}
       />
       <span className="sr-only" role="status">
         {exported ? "CSV скачан" : ""}

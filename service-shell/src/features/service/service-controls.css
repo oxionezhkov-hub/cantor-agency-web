@@ -221,6 +221,14 @@
   box-shadow: 0 12px 35px #37230d21;
   font-family: var(--font-sans), sans-serif;
 }
+.sc-range-source {
+  grid-column: 1 / -1;
+  justify-self: start;
+  color: #4e4132;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .sc-range-done {
   grid-column: 1 / -1;
   justify-self: end;

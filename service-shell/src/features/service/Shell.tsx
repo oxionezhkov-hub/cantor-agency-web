@@ -1,3 +1,4 @@
+import { analyticsMonth } from "./analytics-month.ts";
 import { cabinetUrl } from "../cabinet-admin/transport.ts";
 import { StaffCabinetSwitcher, type StaffCabinetSwitcherProps } from "./StaffCabinetSwitcher";
 import { SidebarFunds } from "./SidebarFunds";
@@ -106,7 +107,8 @@ export function Shell({
     };
   }, []);
 
-  const crmMetrics = periodMetrics(crm, ...monthRangeMsk(2026, 10));
+  const { year, month } = analyticsMonth(now);
+  const crmMetrics = periodMetrics(crm, ...monthRangeMsk(year, month));
   const liveWindows = windows.map((slot) => {
     const appointment = crm.appointments.find(
       (item) => item.startsAt === slot.startsAt && item.status === "booked",
@@ -372,7 +374,7 @@ export function Shell({
           ) : null}
           <div className={`service-section section-${section}`}>
             {section === "today" ? <DashboardSection /> : null}
-            {section === "stats" ? <AnalyticsSection focus={focus} /> : null}
+            {section === "stats" ? <AnalyticsSection focus={focus} now={now} /> : null}
             {section === "ads" ? <AdsSection focus={focus} /> : null}
             {section === "chats" ? <DialogsSection focus={focus} view={view} /> : null}
             {section === "learn" ? (
