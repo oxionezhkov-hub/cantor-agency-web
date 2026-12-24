@@ -1,5 +1,6 @@
+import { useRef, useState, type FormEvent } from "react";
+import { ArrowRight, Check, Pencil, Sparkles } from "lucide-react";
 import { getPreviewData } from "./preview-data.ts";
-import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   briefQuestions,
   checkBriefAnswer,
@@ -9,8 +10,6 @@ import {
   type BriefQuestion,
 } from "./ad-brief-model";
 
-type Exchange = { question: BriefQuestion; answer: string };
-
 export function AdBriefChat({
   profile,
   onPrepare,
@@ -19,19 +18,18 @@ export function AdBriefChat({
   onPrepare: (draft: ReturnType<typeof draftFromBrief>) => void;
 }) {
   const [brief, setBrief] = useState(() => startAdBrief(profile));
-  const [exchanges, setExchanges] = useState<Exchange[]>([]);
-  const [answer, setAnswer] = useState("");
+  const [skipDetails, setSkipDetails] = useState(false);
+  const [editing, setEditing] = useState<BriefQuestion | null>(null);
+  const [pending, setPending] = useState("");
+  const [revision, setRevision] = useState("");
+  const answer = editing ? revision : pending;
+  const setAnswer = editing ? setRevision : setPending;
   const [error, setError] = useState("");
-  const messages = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (exchanges.length && messages.current) {
-      messages.current.scrollTop = messages.current.scrollHeight;
-    }
-  }, [exchanges]);
-  const question = briefQuestions.find(
-    (item) => !brief[item.key] && !exchanges.some(({ question }) => question.key === item.key),
-  );
+  const complete = ({ key }: BriefQuestion) =>
+    Boolean(brief[key]) || (key === "details" && skipDetails);
+  const done = briefQuestions.filter(complete).length;
+  const question = editing ?? briefQuestions.find((item) => !complete(item));
   const source = getPreviewData();
   const catalog = source?.profileFacts?.catalog;
   const advertised = source?.feed?.advertisedTutorFacts;
@@ -42,8 +40,8 @@ export function AdBriefChat({
         ? advertised?.formats
         : undefined;
   const profileFacts = [
-    ["Предмет", profile.subject],
-    ["Формат", profile.formats],
+    ["Предмет", profile.subject.trim() === brief.subject ? "" : profile.subject],
+    ["Формат", profile.formats.trim() === brief.formats ? "" : profile.formats],
     ["География", profile.geography],
     ["Условия", profile.terms],
     ["Кейсы", profile.cases],
@@ -56,7 +54,8 @@ export function AdBriefChat({
     setError(problem);
     if (problem) return;
     setBrief({ ...brief, [question.key]: trimmed });
-    setExchanges([...exchanges, { question, answer: trimmed }]);
+    if (question.key === "details") setSkipDetails(!trimmed);
+    setEditing(null);
     setAnswer("");
     input.current?.focus();
   }
@@ -66,13 +65,141 @@ export function AdBriefChat({
     reply(answer);
   }
 
+  function revise(item: BriefQuestion) {
+    setEditing(item);
+    setRevision(brief[item.key]);
+    setError("");
+    requestAnimationFrame(() => input.current?.select());
+  }
+
   return (
-    <div className="ac-brief">
-      <div ref={messages} className="ac-brief-messages" role="log" aria-label="Бриф объявления">
+    <div className="ac-columns ac-brief">
+      <section className="ac-panel ac-question">
+        <div className="ac-progress">
+          <strong>Бриф объявления</strong>
+          <span>
+            {done} из {briefQuestions.length}
+          </span>
+        </div>
+        <progress value={done} max={briefQuestions.length} aria-label="Заполнено пунктов брифа" />
+        {question ? (
+          <form onSubmit={submit} className="ac-brief-form">
+            <h2 id="ac-question" aria-live="polite">
+              {question.prompt}
+            </h2>
+            <input
+              ref={input}
+              value={answer}
+              aria-label={question.label}
+              aria-describedby="ac-question"
+              onChange={(event) => {
+                setAnswer(event.target.value);
+                setError("");
+              }}
+              inputMode={question.key === "price" ? "decimal" : "text"}
+              placeholder={
+                {
+                  goal: "9 класс, подготовка к ОГЭ",
+                  subject: "Например, математика",
+                  formats: "Индивидуально онлайн",
+                  details: "Результат или условие занятий",
+                  cities: question.placeholder,
+                  price: question.placeholder,
+                }[question.key]
+              }
+              maxLength={Math.max(question.limit, brief[question.key].length)}
+              aria-invalid={error ? true : undefined}
+            />
+            {Boolean(suggestions?.length) && (
+              <div className="ac-choices">
+                <small>Варианты из связанной автозагрузки</small>
+                <div className="ac-ai-row">
+                  {suggestions?.map(({ value }) => (
+                    <button
+                      type="button"
+                      className="aw-btn"
+                      key={value}
+                      aria-pressed={answer === value}
+                      onClick={() => {
+                        setAnswer(value.slice(0, question.limit));
+                        setError("");
+                        input.current?.focus();
+                      }}
+                    >
+                      {value}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {error && (
+              <p className="ac-validation" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="ac-ai-row ac-submit">
+              <button className="aw-btn aw-primary" disabled={!answer.trim()}>
+                {editing ? "Сохранить ответ" : "Ответить"} <ArrowRight size={15} />
+              </button>
+              {question.key === "details" && (
+                <button type="button" className="aw-btn" onClick={() => reply("")}>
+                  Пропустить
+                </button>
+              )}
+              {editing && (
+                <button
+                  type="button"
+                  className="aw-text-button"
+                  onClick={() => {
+                    setEditing(null);
+                    setAnswer("");
+                    setError("");
+                  }}
+                >
+                  Отмена
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <>
+            <h2 aria-live="polite">Бриф готов</h2>
+            <button className="aw-btn aw-primary" onClick={() => onPrepare(draftFromBrief(brief))}>
+              <Sparkles size={16} /> Подготовить черновик
+            </button>
+          </>
+        )}
+      </section>
+      <aside className="ac-panel ac-context" role="log" aria-label="Бриф объявления">
+        <h3>{source?.tutor || "Параметры объявления"}</h3>
+        <dl className="ac-brief-profile">
+          {briefQuestions.map((item) => (
+            <div key={item.key} aria-current={question?.key === item.key ? "step" : undefined}>
+              <dt>{item.label}</dt>
+              <dd>
+                {complete(item) ? (
+                  <button
+                    type="button"
+                    className="ac-revise"
+                    aria-label={`Изменить: ${item.label}`}
+                    onClick={() => revise(item)}
+                  >
+                    <span>{brief[item.key] || "Пропущено"}</span>
+                    <Pencil size={13} />
+                  </button>
+                ) : (
+                  <span className="ac-pending">{question?.key === item.key ? "Сейчас" : "—"}</span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
         {profileFacts.length > 0 && (
-          <div className="ac-brief-message">
-            <strong>Данные из профиля репетитора</strong>
-            <dl className="ac-brief-profile">
+          <div className="ac-context-source">
+            <strong>
+              <Check size={15} /> Данные из профиля репетитора
+            </strong>
+            <dl className="ac-facts">
               {profileFacts.map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
@@ -83,9 +210,9 @@ export function AdBriefChat({
           </div>
         )}
         {catalog?.examples.length ? (
-          <details className="ac-brief-message">
-            <summary>Примеры действующих объявлений этого кабинета</summary>
-            <ul>
+          <div className="ac-context-source">
+            <strong>Примеры действующих объявлений этого кабинета</strong>
+            <ul className="ac-examples">
               {catalog.examples.map(({ title, city }) => (
                 <li key={JSON.stringify([title, city])}>
                   {title}
@@ -93,73 +220,9 @@ export function AdBriefChat({
                 </li>
               ))}
             </ul>
-          </details>
+          </div>
         ) : null}
-        {exchanges.map(({ question, answer }) => (
-          <div className="ac-brief-exchange" key={question.key}>
-            <p className="ac-brief-message">{question.prompt}</p>
-            <p className="ac-brief-answer">{answer || "Пропустить"}</p>
-          </div>
-        ))}
-        <p className="ac-brief-message">
-          {question?.prompt || "Бриф готов. Проверьте текст, города и цену в черновике."}
-        </p>
-      </div>
-      {question ? (
-        <form onSubmit={submit} className="ac-brief-form">
-          <label>
-            {question.label}
-            <input
-              ref={input}
-              value={answer}
-              onChange={(event) => {
-                setAnswer(event.target.value);
-                setError("");
-              }}
-              inputMode={question.key === "price" ? "decimal" : "text"}
-              placeholder={question.placeholder}
-              maxLength={question.limit}
-              aria-invalid={error ? true : undefined}
-            />
-          </label>
-          {Boolean(suggestions?.length) && (
-            <details>
-              <summary>Варианты из связанной автозагрузки</summary>
-              <div className="ac-ai-row">
-                {suggestions?.map(({ value }) => (
-                  <button
-                    type="button"
-                    className="aw-btn"
-                    key={value}
-                    onClick={() => {
-                      setAnswer(value.slice(0, question.limit));
-                      setError("");
-                      input.current?.focus();
-                    }}
-                  >
-                    {value}
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
-          {error && <p role="alert">{error}</p>}
-          <div className="ac-ai-row">
-            <button className="aw-btn aw-primary" disabled={!answer.trim()}>
-              Ответить
-            </button>
-            {question.key === "details" && (
-              <button type="button" className="aw-btn" onClick={() => reply("")}>
-                Пропустить
-              </button>
-            )}
-          </div>
-        </form>
-      ) : (
-        <button className="aw-btn aw-primary" onClick={() => onPrepare(draftFromBrief(brief))}>
-          Подготовить черновик
-        </button>
-      )}
+      </aside>
     </div>
   );
 }

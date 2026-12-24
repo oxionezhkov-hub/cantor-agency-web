@@ -19,7 +19,7 @@
 }
 .ac-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(275px, 1fr);
   gap: 18px;
   align-items: start;
 }
@@ -64,6 +64,7 @@
   color: #262320;
   background: #fff;
   font: inherit;
+  font-size: 14px;
 }
 .ac textarea {
   resize: vertical;
@@ -100,7 +101,7 @@
   padding: 7px 10px;
   border: 1px solid #e5e2dd;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .ac-cities button[aria-pressed="true"] {
   color: #be351d;
@@ -122,7 +123,7 @@
   font-size: 12px;
 }
 .ac-panel p {
-  font-size: 12px;
+  font-size: 13px;
 }
 .ac-photos {
   display: flex;
@@ -205,7 +206,7 @@
 }
 
 .ac-assistant {
-  max-width: 760px;
+  width: 100%;
 }
 .ac-assistant h2 {
   margin: 12px 0;
@@ -221,15 +222,7 @@
   border-color: #edb4a7;
 }
 .ac-batch-link {
-  margin: 12px 0 0 12px;
-}
-.ac-references {
-  font-size: 12px;
-  color: #625a52;
-  margin: 14px 0;
-}
-.ac-references summary {
-  cursor: pointer;
+  margin-left: auto;
 }
 .ac-settings {
   display: grid;
@@ -277,60 +270,6 @@
   object-fit: contain;
 }
 
-.ac-brief {
-  margin-top: 16px;
-}
-.ac-brief-messages {
-  display: grid;
-  gap: 8px;
-  max-height: 390px;
-  overflow: auto;
-  overflow-anchor: none;
-  padding: 2px;
-  margin-bottom: 12px;
-}
-.ac-brief-messages > :last-child {
-  overflow-anchor: auto;
-}
-.ac-brief-exchange {
-  display: grid;
-  gap: 8px;
-}
-.ac-brief .ac-brief-message,
-.ac-brief .ac-brief-answer {
-  width: fit-content;
-  max-width: min(94%, 540px);
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 10px;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 1.55;
-}
-.ac-brief-message {
-  background: var(--color-bg);
-  justify-self: start;
-}
-.ac-brief-answer {
-  background: var(--color-ink);
-  color: var(--color-surface);
-  justify-self: end;
-}
-.ac-brief-profile {
-  display: grid;
-  gap: 6px;
-  margin: 8px 0 0;
-}
-.ac-brief-profile dt {
-  font-weight: 500;
-}
-.ac-brief-profile dd {
-  margin: 0;
-  white-space: pre-line;
-}
-.ac-brief-form label {
-  margin-top: 0;
-}
 .ac-cover-swatch {
   width: 14px;
   height: 14px;
@@ -340,4 +279,231 @@
 }
 .ac-cover-swatch--green {
   background: #233c33;
+}
+
+.ac .aw-btn {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.ac .aw-text-button {
+  color: var(--color-muted);
+}
+.ac .aw-text-button:hover {
+  color: var(--accent);
+}
+.ac .aw-btn svg {
+  flex-shrink: 0;
+}
+.ac .ac-panel label:first-child {
+  margin-top: 0;
+}
+.ac .ac-panel p,
+.ac small {
+  color: var(--color-muted);
+}
+.ac small {
+  font-size: 12px;
+}
+.ac :is(input, textarea):focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -1px;
+}
+.ac-modes {
+  margin-bottom: 18px;
+}
+.ac-modes .aw-btn {
+  padding: 10px 14px;
+}
+.ac .ac-question h2 {
+  margin: 22px 0 16px;
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.4;
+  letter-spacing: -0.3px;
+  text-wrap: pretty;
+}
+.ac-progress,
+.ac-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--color-muted);
+}
+.ac-progress strong,
+.ac-preview-head strong {
+  color: var(--color-ink);
+  font-weight: 500;
+  font-size: 14px;
+}
+.ac-progress span {
+  font-variant-numeric: tabular-nums;
+}
+.ac-question progress {
+  display: block;
+  appearance: none;
+  border: none;
+  width: 100%;
+  height: 4px;
+  background: var(--color-bg);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 12px;
+}
+.ac-question progress::-webkit-progress-bar {
+  background: var(--color-bg);
+}
+.ac-question progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.ac-question progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.ac-choices {
+  margin-top: 14px;
+}
+.ac-choices .ac-ai-row {
+  margin-top: 8px;
+}
+.ac-choices .aw-btn {
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.ac-choices .aw-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: #b6331b;
+  border-color: #edb4a7;
+}
+.ac .ac-validation {
+  color: #b6331b;
+  margin-bottom: 0;
+}
+.ac-submit {
+  align-items: center;
+  margin-top: 20px;
+}
+.ac-submit .aw-text-button {
+  align-self: center;
+}
+.ac-context {
+  overflow-wrap: anywhere;
+}
+.ac-context h3 {
+  margin: 0 0 12px;
+}
+.ac-brief-profile {
+  margin: 0;
+}
+.ac-brief-profile > div {
+  padding: 11px 0;
+  display: grid;
+  grid-template-columns: minmax(88px, 0.9fr) minmax(0, 1.2fr);
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  align-items: baseline;
+}
+.ac-context dd {
+  margin: 0;
+  white-space: pre-line;
+}
+.ac-context dt,
+.ac-context-source,
+.ac-pending {
+  color: var(--color-muted);
+}
+.ac-brief-profile [aria-current="step"] :is(dt, .ac-pending) {
+  color: #b6331b;
+}
+.ac-revise {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+.ac-revise svg {
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+.ac-revise:hover,
+.ac-revise:hover svg {
+  color: var(--accent);
+}
+.ac-context-source {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.ac-context-source strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.ac-facts,
+.ac-examples {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.ac-examples {
+  list-style: disc;
+  padding-left: 18px;
+  line-height: 1.5;
+}
+.ac-facts dd {
+  color: var(--color-ink);
+  margin-top: 3px;
+}
+.ac .ac-fact-button {
+  text-align: left;
+  justify-content: flex-start;
+}
+.ac .ac-copy {
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-ink);
+  margin-top: 18px;
+}
+.ac .ac-preview-head .sc-select-trigger {
+  max-width: 100%;
+}
+.ac-editor .ac-settings > label {
+  margin-block: 0;
+}
+.ac-editor .ac-settings {
+  margin-bottom: 18px;
+}
+.ac .ac-cover-options .aw-btn {
+  padding: 3px;
+}
+@media (max-width: 760px) {
+  .ac-modes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .ac-modes .aw-btn {
+    width: 100%;
+    padding: 8px 4px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .ac-columns {
+    gap: 12px;
+  }
+  .ac .ac-batch-link {
+    margin: 0;
+  }
+  .ac .ac-submit .aw-primary {
+    flex-grow: 1;
+  }
+  .ac-brief-form input:not([type="checkbox"]) {
+    font-size: 16px;
+  }
 }

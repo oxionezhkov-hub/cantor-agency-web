@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { ads as samples } from "./data";
 import "./ads-workspace.css";
+import { LinkedFeed } from "./linked-feed";
 import { AdsSelect, AdsHelp } from "./ads-controls";
 import { bidModes, timeOptions } from "./ads-options";
 import { PREVIEW_EVENT, getPreviewData } from "./preview-data";
@@ -1583,39 +1584,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
         </div>
       )}
       {tab === "feeds" && getPreviewData()?.workspaceId && (
-        <section className="aw-panel">
-          <div className="aw-panel-heading">
-            <h3>Таблица автозагрузки</h3>
-          </div>
-          {linkedFeed ? (
-            <>
-              <a className="aw-btn" href={linkedFeed.sheetUrl} target="_blank" rel="noreferrer">
-                <FileSpreadsheet size={15} /> Открыть Google Таблицу
-              </a>
-              <p>{linkedFeed.tabs.join(", ") || "Вкладки не указаны"}</p>
-              <p>{linkedFeed.enabled ? "Автозагрузка включена" : "Автозагрузка выключена"}</p>
-              {linkedFeed.builtAt ? (
-                <p>
-                  Последняя сборка{" "}
-                  {new Date(linkedFeed.builtAt).toLocaleString("ru-RU", {
-                    timeZone: "Europe/Moscow",
-                  })}{" "}
-                  МСК
-                </p>
-              ) : (
-                <p>Дата последней сборки неизвестна.</p>
-              )}
-              {linkedFeed.adCount != null && (
-                <p>Объявлений в сохранённой сборке: {linkedFeed.adCount}</p>
-              )}
-              {Boolean(linkedFeed.problems?.length) && (
-                <p>Ошибок в сохранённом отчёте: {linkedFeed.problems.length}</p>
-              )}
-            </>
-          ) : (
-            <p>Связь с таблицей ещё не подтверждена.</p>
-          )}
-        </section>
+        <LinkedFeed feed={linkedFeed} sandbox={Boolean(sandbox)} />
       )}
       {tab === "feeds" && !getPreviewData()?.workspaceId && (
         <div className={`aw-feed-layout ${sheetSaved ? "" : "first-step"}`}>
