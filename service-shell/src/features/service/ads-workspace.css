@@ -1678,3 +1678,57 @@
   min-width: 14rem;
   white-space: normal;
 }
+/* Ошибка автозагрузки не должна выталкивать показатели за пределы экрана. */
+.aw-list-view .aw-table td:nth-child(3) {
+  max-width: 200px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.aw-list-view .aw-autoload-error {
+  display: block;
+  width: 168px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 11px;
+  margin-top: 7px;
+}
+.aw-list-view .aw-table td:nth-child(3) > small {
+  display: block;
+  max-width: 168px;
+  white-space: normal;
+  font-size: 10px;
+  line-height: 1.4;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.aw-list-view .aw-autoload-error {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  max-height: 4.5em;
+}
+/* Ширина идентификатора и статуса — по содержимому, без доли свободной ширины таблицы. */
+.aw-list-view .aw-table th:nth-child(2),
+.aw-list-view .aw-table td:nth-child(2),
+.aw-list-view .aw-table th:nth-child(3),
+.aw-list-view .aw-table td:nth-child(3) {
+  width: 1%;
+}
+.aw-list-view .aw-table th:nth-child(2),
+.aw-list-view .aw-table td:nth-child(2) {
+  padding-right: 12px;
+}
+.aw-list-view .aw-table th:nth-child(3),
+.aw-list-view .aw-table td:nth-child(3) {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.aw-list-view .aw-status {
+  white-space: nowrap;
+}
+.aw-list-view .aw-autoload-error {
+  width: 112px;
+}

@@ -1,0 +1,68 @@
+.workspace-profile .staff-cabinet-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-muted);
+}
+.staff-cabinet-popover {
+  z-index: 120;
+  width: max(220px, var(--radix-popover-trigger-width));
+  max-width: var(--radix-popover-content-available-width);
+  padding: 8px;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 25px #20160f18;
+}
+.staff-cabinet-popover h2 {
+  margin: 4px 8px 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.staff-cabinet-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(45dvh, var(--radix-popover-content-available-height, 45dvh));
+  overflow: auto;
+}
+.staff-cabinet-list button,
+.staff-current-cabinet {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 8px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.staff-cabinet-list svg {
+  flex: none;
+}
+.staff-cabinet-list button:enabled:hover,
+.staff-cabinet-list button:focus-visible,
+.staff-current-cabinet {
+  background: var(--sunken);
+}
+.staff-cabinet-popover p {
+  margin: 8px 8px 4px;
+  font-size: 12px;
+}
+.staff-cabinet-error {
+  color: var(--color-red);
+}
+@media (max-width: 760px) {
+  .workspace-profile.workspace-profile-mobile-open {
+    display: flex;
+    margin: 8px 0;
+  }
+}

@@ -1,3 +1,4 @@
+import { campaignSuggestionUrl, getPreviewData } from "./preview-data";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Plus, Sparkles, X } from "lucide-react";
 import { AdsSelect } from "./ads-controls";
@@ -83,6 +84,11 @@ export function AdCampaign({
     }
   }
   async function suggest() {
+    if (getPreviewData()?.sandbox) {
+      setMessage("В тестовом кабинете можно подготовить текст вручную.");
+      return;
+    }
+
     if (!facts.trim() && !text.trim()) {
       setMessage("Добавьте факты о преподавателе или выберите готовое объявление.");
       return;
@@ -90,7 +96,7 @@ export function AdCampaign({
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch("/api/campaign/suggest", {
+      const response = await fetch(campaignSuggestionUrl(), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ facts, title, text, count: Number(count) }),

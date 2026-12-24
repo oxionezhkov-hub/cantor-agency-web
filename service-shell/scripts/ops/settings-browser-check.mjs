@@ -54,6 +54,7 @@ try {
 
     assert.deepEqual(await nav.getByRole("button", { includeHidden: true }).allTextContents(), [
       "Кабинет",
+      "О преподавателе",
       "Уведомления",
       "Тариф",
       "Поддержка",
@@ -68,6 +69,11 @@ try {
     await page.getByRole("button", { name: "Параметры подключения" }).click();
     await page.getByLabel("Client ID", { exact: true }).fill("sample-app");
     await page.getByLabel("Client Secret", { exact: true }).fill("sample-secret");
+    await clickNav("О преподавателе");
+    assert.equal(
+      await page.getByRole("textbox", { name: "Предмет и цели занятий" }).inputValue(),
+      "Русский язык",
+    );
     await clickNav("Уведомления");
     assert.equal(await page.getByLabel("Адрес электронной почты", { exact: true }).count(), 0);
     await page.getByRole("checkbox", { name: "Уведомления по почте" }).click();
@@ -187,7 +193,7 @@ try {
       assert.equal(firstIcon.height, lastIcon.height);
       assert.equal(firstIcon.y, lastIcon.y);
     }
-    for (const label of ["Кабинет", "Уведомления", "Тариф", "Поддержка"]) {
+    for (const label of ["Кабинет", "О преподавателе", "Уведомления", "Тариф", "Поддержка"]) {
       await clickNav(label);
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),

@@ -4,7 +4,9 @@ import { getPreviewData, previewPeriod } from "./preview-data.ts";
 
 // A selected title represents every underlying listing with that exact title.
 const TITLE_FILTER = "title:";
-export function adTitleFilter(title: string) { return `${TITLE_FILTER}${title}`; }
+export function adTitleFilter(title: string) {
+  return `${TITLE_FILTER}${title}`;
+}
 export function adFilterLabel(filter: string) {
   if (!filter) return "Все";
   if (filter.startsWith(TITLE_FILTER)) return filter.slice(TITLE_FILTER.length);
@@ -191,8 +193,7 @@ function studentAd(state: CrmState, studentId: string): string | null {
 function crmRows(state: CrmState, range: AnalyticsRange, adId?: string) {
   const dates = analyticsDates(range);
   const cutoff = dateMs(range.to) + DAY - 3 * 3_600_000;
-  const adMatches = (source: string | null | undefined) =>
-    adMatchesFilter(source, adId);
+  const adMatches = (source: string | null | undefined) => adMatchesFilter(source, adId);
   const rows = new Map(dates.map((date) => [date, emptyCrm()]));
   const within = (at: string) => rows.get(mskAnalyticsDate(at));
   for (const lead of state.leads) {
@@ -326,18 +327,41 @@ export function buildAnalytics(
     cpl: null,
   };
   const source = getPreviewData();
-  const period = source?.accountDaily ? previewPeriod(input.from, input.to) : undefined;
-  const previousPeriod = source?.accountDaily
-    ? previewPeriod(previousRange.from, previousRange.to)
-    : undefined;
+  const named = Boolean(source?.workspaceId);
+  const findPeriod = ({ from, to }: AnalyticsRange) => {
+    if (!source?.accountDaily) return undefined;
+    if (!named) return previewPeriod(from, to);
+    const metrics = source.adMetrics;
+    if (!metrics || metrics.from !== from || metrics.to !== to) return undefined;
+    return {
+      from,
+      to,
+      items: metrics.items.map(({ adId, shows, views, contacts, spendRub }) => ({
+        adId,
+        shows: shows ?? NaN,
+        views: views ?? NaN,
+        contacts: contacts ?? NaN,
+        spendRub: spendRub ?? NaN,
+      })),
+    };
+  };
+  const period = findPeriod(input);
+  const previousPeriod = findPeriod(previousRange);
   const sourceAds = ads.filter(
     (a) =>
       adMatchesFilter(a.id, input.adId) &&
       (!input.city || a.cities.some((c) => c.city === input.city)),
   );
   const ids = new Set(sourceAds.map((a) => a.id));
-  const sumPeriod = (p: typeof period, selectedIds = ids): MarketingTotals =>
-    p ? marketingTotals(p.items.filter((r) => selectedIds.has(r.adId))) : unknown;
+  const sumPeriod = (p: typeof period, selectedIds = ids): MarketingTotals => {
+    if (!p) return unknown;
+    const items = p.items.filter((r) => selectedIds.has(r.adId));
+    if (named && (!items.length || items.length !== selectedIds.size)) return unknown;
+    return marketingTotals(items);
+  };
+  const filtered = Boolean(input.adId || input.city);
+  const periodTotalsOnly =
+    named && filtered && Object.values(sumPeriod(period)).some(Number.isFinite);
   const dayAvailable = (date: string) =>
     source?.accountDaily
       ? input.adId || input.city
@@ -359,7 +383,7 @@ export function buildAnalytics(
     return { date, ...stats, available: dayAvailable(date) };
   });
   const trafficCoverage = source?.accountDaily
-    ? period && (input.adId || input.city)
+    ? !named && period && filtered
       ? { complete: true, daysWithData: dates.length, daysRequested: dates.length }
       : {
           complete: dates.every(dayAvailable),
@@ -370,8 +394,8 @@ export function buildAnalytics(
   const previousCoverage = source?.accountDaily
     ? input.adId || input.city
       ? {
-          complete: Boolean(previousPeriod),
-          daysWithData: previousPeriod ? previousDates.length : 0,
+          complete: Boolean(!named && previousPeriod),
+          daysWithData: !named && previousPeriod ? previousDates.length : 0,
           daysRequested: previousDates.length,
         }
       : {
@@ -386,7 +410,7 @@ export function buildAnalytics(
     : coverage(previousDates);
   return {
     totals: source?.accountDaily
-      ? period
+      ? period && (!named || filtered)
         ? sumPeriod(period)
         : !input.adId && !input.city
           ? marketingTotals(
@@ -397,7 +421,7 @@ export function buildAnalytics(
         ? unknown
         : marketingTotals(rows),
     previousTotals: source?.accountDaily
-      ? previousPeriod
+      ? previousPeriod && (!named || filtered)
         ? sumPeriod(previousPeriod)
         : !input.adId && !input.city
           ? marketingTotals(
@@ -476,6 +500,7 @@ export function buildAnalytics(
     previousCrm: input.city ? null : crmRows(input.crm, previousRange, input.adId),
     previousRange,
     coverage: trafficCoverage,
+    periodTotalsOnly,
     previousCoverage,
   };
 }

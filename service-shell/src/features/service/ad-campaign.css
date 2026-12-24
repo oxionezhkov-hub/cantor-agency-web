@@ -203,3 +203,141 @@
     font-size: 17px;
   }
 }
+
+.ac-assistant {
+  max-width: 760px;
+}
+.ac-assistant h2 {
+  margin: 12px 0;
+}
+.ac-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ac-switch button[aria-pressed="true"] {
+  color: #b6331b;
+  background: #fff1ec;
+  border-color: #edb4a7;
+}
+.ac-batch-link {
+  margin: 12px 0 0 12px;
+}
+.ac-references {
+  font-size: 12px;
+  color: #625a52;
+  margin: 14px 0;
+}
+.ac-references summary {
+  cursor: pointer;
+}
+.ac-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.ac-generated-image {
+  width: min(100%, 420px);
+  display: block;
+  border-radius: 9px;
+}
+@media (max-width: 480px) {
+  .ac-settings {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+.ac-advice {
+  border-top: 1px solid #e5e2dd;
+  padding-top: 14px;
+  margin: 16px 0;
+}
+.ac-advice .ac-ai-row {
+  margin-top: 8px;
+}
+.ac-advice p {
+  white-space: pre-line;
+}
+.ac-cover-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ac-cover-options .aw-btn {
+  padding: 3px;
+}
+.ac-cover-options button[aria-pressed="true"] {
+  border-color: #e8391d;
+}
+.ac-cover-options img {
+  width: 75px;
+  height: 56px;
+  object-fit: contain;
+}
+
+.ac-brief {
+  margin-top: 16px;
+}
+.ac-brief-messages {
+  display: grid;
+  gap: 8px;
+  max-height: 390px;
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 2px;
+  margin-bottom: 12px;
+}
+.ac-brief-messages > :last-child {
+  overflow-anchor: auto;
+}
+.ac-brief-exchange {
+  display: grid;
+  gap: 8px;
+}
+.ac-brief .ac-brief-message,
+.ac-brief .ac-brief-answer {
+  width: fit-content;
+  max-width: min(94%, 540px);
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ac-brief-message {
+  background: var(--color-bg);
+  justify-self: start;
+}
+.ac-brief-answer {
+  background: var(--color-ink);
+  color: var(--color-surface);
+  justify-self: end;
+}
+.ac-brief-profile {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.ac-brief-profile dt {
+  font-weight: 500;
+}
+.ac-brief-profile dd {
+  margin: 0;
+  white-space: pre-line;
+}
+.ac-brief-form label {
+  margin-top: 0;
+}
+.ac-cover-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: #f2eee3;
+}
+.ac-cover-swatch--green {
+  background: #233c33;
+}
