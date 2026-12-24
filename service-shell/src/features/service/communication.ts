@@ -115,6 +115,7 @@ export function addOutcome(
   id: string,
 ) {
   checked(state, workspaceId, leadId);
+  if (state.outcomes?.some((outcome) => outcome.id === id)) return state;
   if (!text.trim()) throw new CrmError("Запишите итог диагностики");
   return parseCrmState({
     ...state,
@@ -130,6 +131,7 @@ export function addFollowup(
   id: string,
 ) {
   checked(state, workspaceId, leadId);
+  if (state.followups?.some((task) => task.id === id)) return state;
   if (!title.trim()) throw new CrmError("Напишите задачу");
   if (!Number.isFinite(Date.parse(dueAt))) throw new CrmError("Выберите срок");
   return parseCrmState({

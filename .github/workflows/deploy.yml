@@ -17,10 +17,18 @@ jobs:
           node scripts/build-promo-platform.cjs --check
           node --test tests/promo-platform.test.cjs tests/client-pages.test.cjs
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build Cantor cabinets under /app
+        working-directory: service-shell
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/build-app.mjs
       - name: Deploy via rsync over SSH
         uses: burnett01/rsync-deployments@7.0.1
         with:
-          switches: -avzr --delete --delete-excluded --exclude='.git*' --exclude='.github' --exclude='_worker.js' --exclude='wrangler.jsonc' --exclude='.assetsignore' --exclude='.wrangler'
+          switches: -avzr --delete --delete-excluded --exclude='node_modules/' --exclude='.git*' --exclude='.github' --exclude='_worker.js' --exclude='wrangler.jsonc' --exclude='.assetsignore' --exclude='.wrangler'
           path: ./
           remote_path: ${{ secrets.SSH_DEPLOY_PATH }}
           remote_host: ${{ secrets.SSH_HOST }}

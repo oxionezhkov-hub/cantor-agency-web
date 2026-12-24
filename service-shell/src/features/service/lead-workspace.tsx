@@ -1,3 +1,4 @@
+import { retrySandbox, useSandboxStatus } from "./sandbox-state.ts";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -27,7 +28,9 @@ import {
 } from "lucide-react";
 import { Avatar } from "./contact-avatar.tsx";
 import { AiManager } from "./ai-manager";
-import { generateAi } from "./ai-manager-client";
+import { queueAiQuestion, useAiSetup } from "./ai-setup-store.ts";
+import { AI_REVIEW_MARKER } from "./ai-setup-model.ts";
+import { generateAi, loadAiSettings, readAiSettings } from "./ai-manager-client";
 import { ads, windows } from "./data.ts";
 import { changeDemoCrm, useDemoCrm } from "./demo-crm-store.ts";
 import { DiagnosticSection, PaymentsSection } from "./crm-ui.tsx";
@@ -61,7 +64,7 @@ import {
   type MessageAdapter,
 } from "./communication.ts";
 import { useDraftCache } from "./use-draft-cache.ts";
-import { getPreviewData } from "./preview-data.ts";
+import { readLiveMessages, getPreviewData } from "./preview-data.ts";
 import type { CrmState, Lead } from "./crm.ts";
 const stamp = (at: string) =>
   new Date(at).toLocaleString("ru-RU", {
@@ -79,6 +82,13 @@ const hour = (at: string) =>
   });
 const day = (at: string) => new Date(Date.parse(at) + 3 * 3600000).toISOString().slice(0, 10);
 type Panel = "conversation" | "appointment" | "payments" | "history" | "tasks";
+const liveReadOnlyAdapter: MessageAdapter = {
+  async send() {
+    throw new Error(
+      "Отправка отключена для этого подключения. Текст не отправлен и остаётся в редакторе.",
+    );
+  },
+};
 export function LeadWorkspace({
   focus,
   adapter,
@@ -89,13 +99,22 @@ export function LeadWorkspace({
   view?: "crm" | "ai";
 }) {
   const { state, storageError } = useDemoCrm();
+  const sandbox = Boolean(getPreviewData()?.sandbox);
+  const sandboxStatus = useSandboxStatus("crm");
+  const [creating, setCreating] = useState(false);
+  const [clientName, setClientName] = useState("");
+  const [initialMessage, setInitialMessage] = useState("");
   const activeAdapter =
     adapter ??
-    (import.meta.env.VITE_SERVICE_PREVIEW === "true" &&
-    (state.workspaceId === "cantor-demo-anna" ||
-      (state.workspaceId === "cantor-elena-dobrynina" && Boolean(getPreviewData())))
+    (sandbox && getPreviewData()?.workspaceId === state.workspaceId
       ? createExampleAdapter(state.workspaceId)
-      : disconnectedAdapter);
+      : getPreviewData()
+        ? liveReadOnlyAdapter
+        : import.meta.env.VITE_SERVICE_PREVIEW === "true" &&
+            (state.workspaceId === "cantor-demo-anna" ||
+              (state.workspaceId === "cantor-elena-dobrynina" && Boolean(getPreviewData())))
+          ? createExampleAdapter(state.workspaceId)
+          : disconnectedAdapter);
   const [, refreshReplyState] = useState(0);
   const [startPanel, setStartPanel] = useState<Panel>("conversation");
   const [moveError, setMoveError] = useState("");
@@ -109,6 +128,74 @@ export function LeadWorkspace({
   }
   const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState<string | null>(focus ?? null);
+  const historyLeadReady = state.leads.some((lead) => lead.id === selectedId);
+  const [historyState, setHistoryState] = useState<{
+    id: string;
+    at?: string;
+    next: number | null;
+    busy: boolean;
+    error: string;
+    stale?: boolean;
+  }>({ id: "", next: null, busy: false, error: "" });
+  async function loadHistory(id: string, offset = 0, signal?: AbortSignal) {
+    setHistoryState((h) =>
+      h.id === id ? { ...h, busy: true, error: "" } : { id, busy: true, error: "", next: null },
+    );
+    try {
+      const page = await readLiveMessages(id, offset, signal);
+      if (signal?.aborted) return;
+      changeDemoCrm((current) => {
+        const rows = new Map((current.messages || []).map((m) => [m.id, m]));
+        for (const m of page.messages) {
+          rows.set(`${id}:${m.id}`, {
+            id: `${id}:${m.id}`,
+            leadId: id,
+            author:
+              m.author === "manager" ? "manager" : m.author === "system" ? "system" : "client",
+            text: m.text,
+            at: new Date(m.at).toISOString(),
+            kind: ["text", "image", "voice", "file", "call", "video"].includes(m.type)
+              ? (m.type as "text" | "image" | "voice" | "file" | "call" | "video")
+              : "text",
+            delivery: "provider",
+          });
+        }
+        return { ...current, messages: [...rows.values()] };
+      });
+      setHistoryState((previous) => ({
+        id,
+        at: page.observedAt,
+        next:
+          offset === 0 && previous.id === id && previous.at
+            ? previous.next
+            : page.coverage.nextOffset,
+        busy: false,
+        error: "",
+        stale: page.stale,
+      }));
+    } catch (e) {
+      if (!signal?.aborted)
+        setHistoryState((h) => ({
+          ...h,
+          id,
+          busy: false,
+          error: e instanceof Error ? e.message : "Ошибка чтения",
+        }));
+    }
+  }
+  useEffect(() => {
+    if (!selectedId || !historyLeadReady || !getPreviewData() || sandbox) return;
+    const controller = new AbortController();
+    void loadHistory(selectedId, 0, controller.signal);
+    const timer = setInterval(() => {
+      if (!document.hidden) void loadHistory(selectedId, 0, controller.signal);
+    }, 30000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [selectedId, historyLeadReady, sandbox]);
+
   const [filter, setFilter] = useState<"unanswered" | "reminders" | null>(null),
     [searching, setSearching] = useState(false),
     [query, setQuery] = useState("");
@@ -137,6 +224,46 @@ export function LeadWorkspace({
       /* Reading is still possible when storage is unavailable. */
     }
     navigate({ to: "/", search: { section: "chats", focus: id } });
+  }
+  function createDialogue(event: React.FormEvent) {
+    event.preventDefault();
+    const name = clientName.trim(),
+      text = initialMessage.trim();
+    if (!name || !text) return;
+    const id = crypto.randomUUID();
+    const studentId = crypto.randomUUID();
+    const messageId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    try {
+      changeDemoCrm((state) =>
+        state.leads.some((lead) => lead.id === id)
+          ? state
+          : {
+              ...state,
+              students: [...state.students, { id: studentId, name }],
+              leads: [...state.leads, { id, studentId, name, adId: null, createdAt: at }],
+              messages: [
+                ...(state.messages ?? []),
+                {
+                  id: messageId,
+                  leadId: id,
+                  author: "client",
+                  text,
+                  at,
+                  kind: "text",
+                  delivery: "local",
+                },
+              ],
+            },
+      );
+      setCreating(false);
+      setClientName("");
+      setInitialMessage("");
+      setMoveError("");
+      open(id);
+    } catch (error) {
+      setMoveError(error instanceof Error ? error.message : "Не удалось создать тестовый диалог.");
+    }
   }
   function back() {
     setSelectedId(null);
@@ -170,6 +297,21 @@ export function LeadWorkspace({
   };
   return (
     <div className={`dialog-workbench ${selected ? "contact-open" : ""} view-${view}`}>
+      {selectedId &&
+        getPreviewData() &&
+        (historyState.busy || historyState.error || historyState.next !== null) && (
+          <div className="live-chat-status" role="status">
+            {historyState.busy ? "Обновляем переписку…" : historyState.error || null}
+            {historyState.next !== null && !historyState.busy && (
+              <button
+                className="st-button"
+                onClick={() => void loadHistory(selectedId, historyState.next!)}
+              >
+                Загрузить более ранние сообщения
+              </button>
+            )}
+          </div>
+        )}
       {moveError ? (
         <p role="alert" className="crm-error">
           {moveError}
@@ -180,6 +322,11 @@ export function LeadWorkspace({
           {storageError}
         </p>
       ) : null}
+      {sandboxStatus.includes("не сохранены") && (
+        <button type="button" className="st-button" onClick={() => retrySandbox("crm")}>
+          Повторить сохранение
+        </button>
+      )}
       {view === "ai" ? (
         <AiManager />
       ) : view === "crm" ? (
@@ -242,11 +389,44 @@ export function LeadWorkspace({
                 </>
               )}
             </div>
+            {sandbox && (
+              <div className="sandbox-dialog-tools">
+                <button type="button" className="st-button" onClick={() => setCreating(!creating)}>
+                  {creating ? "Отмена" : "Создать тестовый диалог"}
+                </button>
+                {creating && (
+                  <form onSubmit={createDialogue}>
+                    <label>
+                      Имя собеседника
+                      <input
+                        value={clientName}
+                        onChange={(event) => setClientName(event.target.value)}
+                        maxLength={120}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Первое сообщение
+                      <textarea
+                        value={initialMessage}
+                        onChange={(event) => setInitialMessage(event.target.value)}
+                        maxLength={5000}
+                        required
+                      />
+                    </label>
+                    <button type="submit" className="st-button">
+                      Создать
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
             <div className="workbench-list-items">
               {found.map(({ lead, waiting, reminder, messages }) => (
                 <button
                   type="button"
                   key={lead.id}
+                  data-comment-anchor={`lead-${lead.id}`}
                   aria-label={`Открыть обращение: ${lead.name}`}
                   aria-current={selected?.id === lead.id ? "true" : undefined}
                   className={`workbench-contact ${selected?.id === lead.id ? "selected" : ""} ${lead.unreadCount ? "unread" : ""} ${waiting.waiting ? "needs-reply" : reminder ? "needs-reminder" : ""}`}
@@ -370,6 +550,8 @@ function ContactChat({
     lead.draft ?? (lead.aiProposal?.status === "ready" ? lead.aiProposal.text : ""),
   );
   const [generating, setGenerating] = useState(false);
+  const latestDraft = useRef(text);
+  latestDraft.current = text;
   const [editing, setEditing] = useState(false);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [attachment, setAttachment] = useState<{
@@ -458,8 +640,13 @@ function ContactChat({
   }
 
   const reviewOriginal = useRef<string | null>(null);
-  const mode = lead.mode ?? "manual",
-    ai = mode !== "manual";
+  const aiSetup = useAiSetup();
+  const managedAi = Boolean(getPreviewData()?.workspaceId);
+  useEffect(() => {
+    if (managedAi) void loadAiSettings().catch(() => {});
+  }, [managedAi]);
+  const mode = lead.mode ?? aiSetup.mode,
+    ai = mode !== "manual" && !getPreviewData()?.sandbox;
   const popup = useRef<HTMLDivElement>(null),
     messageBox = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
@@ -632,7 +819,8 @@ function ContactChat({
       setError(e instanceof Error ? e.message : "Не удалось закрыть обращение");
     }
   }
-  const slots = freeWindows(state, windows, now),
+  const activeWindows = managedAi ? aiSetup.windows : windows;
+  const slots = freeWindows(state, activeWindows, now),
     chosen = slots.find((s) => s.id === slotId) ?? slots[0];
   const menus: [Panel, string][] = [
     ["conversation", "Переписка"],
@@ -675,11 +863,13 @@ function ContactChat({
           className="reply-ack"
           aria-label="Подготовить ответ ИИ"
           title="Подготовить ответ ИИ"
-          disabled={generating}
+          disabled={generating || Boolean(getPreviewData()?.sandbox)}
           onClick={async () => {
             setGenerating(true);
             setError("");
             try {
+              if (managedAi && text.trim())
+                throw Error("Скопируйте или очистите текущий черновик перед генерацией.");
               const forMessage = messages.at(-1)?.id;
               const draft = await generateAi(
                 messages
@@ -700,7 +890,19 @@ function ContactChat({
                 )?.id
               )
                 throw Error("Появилось новое сообщение. Подготовьте ответ заново.");
-              patch({ mode: "ai_approval" });
+              if (draft === AI_REVIEW_MARKER) {
+                const question = messages.filter((message) => message.author !== "system").at(-1);
+                if (question?.author === "client" && question.text.trim()) {
+                  queueAiQuestion(question.text, { leadId: lead.id, messageId: question.id });
+                  setError("Вопрос передан в ИИ-менеджер → Вопросы.");
+                } else {
+                  setError("Для ответа нужны сведения преподавателя.");
+                }
+                return;
+              }
+              if (managedAi && latestDraft.current !== text)
+                throw Error("Ваш текст изменился во время генерации и остался в редакторе.");
+              if (!managedAi) patch({ mode: "ai_approval" });
               change(draft);
               setEditing(false);
               setPanel("conversation");
@@ -738,7 +940,7 @@ function ContactChat({
             }}
           />
           <span className={mode === "manual" ? "sr-only" : "reply-mode"} data-testid="reply-mode">
-            {MODE_LABELS[mode]}
+            {managedAi && mode === "ai_auto" ? "ИИ · автосимуляция" : MODE_LABELS[mode]}
           </span>
         </div>
         <button
@@ -832,6 +1034,19 @@ function ContactChat({
             </button>
             <hr />
             <span className="menu-label">Режим ответа</span>
+            {managedAi && lead.mode && (
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={false}
+                onClick={() => {
+                  patch({ mode: undefined });
+                  setMenu(false);
+                }}
+              >
+                По настройке ИИ-менеджера
+              </button>
+            )}
             {(Object.keys(MODE_LABELS) as ReplyMode[]).map((m) => (
               <button
                 type="button"
@@ -914,7 +1129,9 @@ function ContactChat({
                       >
                         <Reply size={13} />
                       </button>
-                      {m.author === "manager" && adapter.edit ? (
+                      {m.author === "manager" &&
+                      adapter.edit &&
+                      (!getPreviewData()?.workspaceId || m.delivery === "local") ? (
                         <button
                           type="button"
                           className="message-quote"
@@ -932,7 +1149,8 @@ function ContactChat({
                         </button>
                       ) : null}
                       {m.editedAt ? <span title={stamp(m.editedAt)}>изменено</span> : null}
-                      {m.delivery === "local" && !getPreviewData() ? (
+                      {m.delivery === "local" &&
+                      (!getPreviewData() || getPreviewData()?.sandbox) ? (
                         <span title="Сохранено только в локальном примере, не отправлено в Авито">
                           локально
                         </span>
@@ -995,7 +1213,15 @@ function ContactChat({
                     disabled={!chosen}
                     onClick={() => {
                       try {
-                        change(invitationFor(state, lead.id, chosen, windows, Date.now()));
+                        change(
+                          invitationFor(
+                            state,
+                            lead.id,
+                            chosen,
+                            managedAi ? (readAiSettings()?.diagnosticWindows ?? []) : windows,
+                            Date.now(),
+                          ),
+                        );
                         setInviting(false);
                         input.current?.focus();
                       } catch (e) {
@@ -1093,12 +1319,16 @@ function ContactChat({
                     className="icon-control attachment-control"
                     aria-label="Прикрепить файл"
                     title={
-                      adapter.kind === "sample"
+                      adapter.kind === "sample" && !getPreviewData()?.sandbox
                         ? "Прикрепить файл"
                         : "Вложения не подключены для этого канала"
                     }
                     disabled={
-                      adapter.kind !== "sample" || sending || preparing || Boolean(editingMessage)
+                      adapter.kind !== "sample" ||
+                      Boolean(getPreviewData()?.sandbox) ||
+                      sending ||
+                      preparing ||
+                      Boolean(editingMessage)
                     }
                     onClick={() => fileInput.current?.click()}
                   >
@@ -1132,9 +1362,16 @@ function ContactChat({
                       className="icon-control voice-control"
                       aria-label="Записать голосовое"
                       title={
-                        adapter.kind === "sample" ? "Записать голосовое" : "Голосовые не подключены"
+                        adapter.kind === "sample" && !getPreviewData()?.sandbox
+                          ? "Записать голосовое"
+                          : "Голосовые не подключены"
                       }
-                      disabled={adapter.kind !== "sample" || sending || preparing}
+                      disabled={
+                        adapter.kind !== "sample" ||
+                        Boolean(getPreviewData()?.sandbox) ||
+                        sending ||
+                        preparing
+                      }
                       onClick={() => void startRecording()}
                     >
                       <Mic size={18} />
@@ -1179,9 +1416,19 @@ function ContactChat({
                       type="button"
                       className="send-control"
                       aria-label={
-                        editingMessage ? "Сохранить изменения сообщения" : "Отправить сообщение"
+                        editingMessage
+                          ? "Сохранить изменения сообщения"
+                          : getPreviewData()?.sandbox
+                            ? "Добавить ответ в тестовый диалог"
+                            : "Отправить сообщение"
                       }
-                      title={editingMessage ? "Сохранить изменения" : "Отправить · Enter"}
+                      title={
+                        editingMessage
+                          ? "Сохранить изменения"
+                          : getPreviewData()?.sandbox
+                            ? "Добавить тестовый ответ · Enter"
+                            : "Отправить · Enter"
+                      }
                       disabled={(!text.trim() && !attachment) || sending || preparing}
                       onClick={() => void send()}
                     >

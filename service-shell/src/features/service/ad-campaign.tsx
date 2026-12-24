@@ -1,3 +1,5 @@
+import { cabinetUrl, cabinetFetch } from "../cabinet-admin/transport.ts";
+import { campaignSuggestionUrl, getPreviewData } from "./preview-data";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Plus, Sparkles, X } from "lucide-react";
 import { AdsSelect } from "./ads-controls";
@@ -83,6 +85,11 @@ export function AdCampaign({
     }
   }
   async function suggest() {
+    if (getPreviewData()?.sandbox) {
+      setMessage("В тестовом кабинете можно подготовить текст вручную.");
+      return;
+    }
+
     if (!facts.trim() && !text.trim()) {
       setMessage("Добавьте факты о преподавателе или выберите готовое объявление.");
       return;
@@ -90,7 +97,7 @@ export function AdCampaign({
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch("/api/campaign/suggest", {
+      const response = await cabinetFetch(campaignSuggestionUrl(), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ facts, title, text, count: Number(count) }),
@@ -272,7 +279,7 @@ export function AdCampaign({
             <div className="ac-photos">
               {photos.map((url, i) => (
                 <div key={i}>
-                  <img src={url} alt={`Фото ${i + 1}`} />
+                  <img crossOrigin="use-credentials" src={cabinetUrl(url)} alt={`Фото ${i + 1}`} />
                   <button
                     aria-label={`Убрать фото ${i + 1}`}
                     onClick={() => {

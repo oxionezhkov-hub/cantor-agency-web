@@ -12,7 +12,8 @@ import {
   rescheduleAppointment,
 } from "./crm.ts";
 import { changeDemoCrm, useDemoCrm } from "./demo-crm-store.ts";
-import { windows } from "./data.ts";
+import { windows as exampleWindows } from "./data.ts";
+import { useAiSetup } from "./ai-setup-store.ts";
 import { getPreviewData } from "./preview-data.ts";
 import { timeOptions } from "./ads-options.ts";
 import { ServiceDatePicker, ServiceSelect } from "./service-controls.tsx";
@@ -95,11 +96,14 @@ export function PaymentsSection({
       return;
     }
     request.current ??= crypto.randomUUID();
-    const paymentStudentId = studentId || `student-${request.current}`;
+    const paymentRequestId = request.current;
+    const paymentStudentId = studentId || `student-${paymentRequestId}`;
     try {
       changeDemoCrm((current) =>
         recordPayment(
-          newStudentName && !studentId
+          newStudentName &&
+            !studentId &&
+            !current.students.some((student) => student.id === paymentStudentId)
             ? {
                 ...current,
                 students: [...current.students, { id: paymentStudentId, name: newStudentName }],
@@ -107,8 +111,8 @@ export function PaymentsSection({
             : current,
           current.workspaceId,
           {
-            id: `payment-${request.current}`,
-            requestId: request.current!,
+            id: `payment-${paymentRequestId}`,
+            requestId: paymentRequestId,
             studentId: paymentStudentId,
             amountMinor: minor,
             paidAt: `${paidDate}T12:00:00+03:00`,
@@ -166,6 +170,7 @@ export function PaymentsSection({
       return;
     }
     const currentOperation = operation;
+    const key = crypto.randomUUID();
     try {
       changeDemoCrm((current) => {
         const payment = current.payments.find((item) => item.id === currentOperation.id);
@@ -187,7 +192,6 @@ export function PaymentsSection({
           Date.parse(payment.paidAt) > Date.parse(`${operationDate}T12:00:00+03:00`)
             ? payment.paidAt
             : `${operationDate}T12:00:00+03:00`;
-        const key = crypto.randomUUID();
         return recordRefund(current, current.workspaceId, {
           id: `refund-${key}`,
           requestId: key,
@@ -493,11 +497,18 @@ export function PaymentsSection({
 export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadScope?: string }) {
   const { state, storageError } = useDemoCrm();
   const [selectedLeadId, setLeadId] = useState(leadScope ?? "igor");
-  const leadId = leadScope ?? selectedLeadId;
+  const leadId =
+    leadScope ??
+    state.leads.find(({ id }) => id === selectedLeadId)?.id ??
+    state.leads.find((item) => !item.closedAt)?.id ??
+    "";
+  const setup = useAiSetup();
+  const windows = getPreviewData()?.workspaceId ? setup.windows : exampleWindows;
   const [slotId, setSlotId] = useState(windows[0]?.id ?? "");
   const [manualDate, setManualDate] = useState("");
   const [manualTime, setManualTime] = useState("10:00");
-  const manualScheduling = Boolean(getPreviewData()) && windows.length === 0;
+  const [customTime, setCustomTime] = useState(false);
+  const manualScheduling = Boolean(getPreviewData()) && (windows.length === 0 || customTime);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -536,6 +547,8 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
         : windows.find((item) => item.id === slotId);
     if (!slot) return;
     request.current ??= crypto.randomUUID();
+    const appointmentId = `appointment-${request.current}`;
+    const now = Date.now();
     try {
       changeDemoCrm((current) =>
         editing
@@ -545,19 +558,19 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
               editing,
               slot.startsAt,
               new Date(Date.parse(slot.startsAt) + 1800000).toISOString(),
-              Date.now(),
+              now,
             )
           : bookAppointment(
               current,
               current.workspaceId,
               {
-                id: `appointment-${request.current}`,
+                id: appointmentId,
                 leadId,
                 startsAt: slot.startsAt,
                 endsAt: new Date(Date.parse(slot.startsAt) + 1800000).toISOString(),
                 status: "booked",
               },
-              Date.now(),
+              now,
             ),
       );
       setNotice(editing ? "Встреча перенесена. Старое окно освобождено." : "Запись сохранена.");
@@ -602,6 +615,20 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
         <p role="alert" className="crm-error">
           {storageError}
         </p>
+      ) : null}
+      {getPreviewData()?.workspaceId &&
+      windows.length > 0 &&
+      (!leadScope || !active.length || editing) ? (
+        <button
+          type="button"
+          className="crm-secondary"
+          onClick={() => {
+            setCustomTime(!customTime);
+            request.current = null;
+          }}
+        >
+          {customTime ? "Выбрать свободное окно" : "Указать другое время"}
+        </button>
       ) : null}
       {!leadScope || !active.length || editing ? (
         <form
@@ -671,10 +698,11 @@ export function DiagnosticSection({ focus, leadScope }: { focus?: string; leadSc
             type="submit"
             disabled={
               Boolean(storageError) ||
+              !leadId ||
               (manualScheduling
                 ? !manualDate ||
                   !Number.isFinite(Date.parse(`${manualDate}T${manualTime}:00+03:00`))
-                : !slotId) ||
+                : !windows.some((slot) => slot.id === slotId)) ||
               (!manualScheduling &&
                 !editing &&
                 windows.some(

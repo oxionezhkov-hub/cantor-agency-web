@@ -1,0 +1,110 @@
+.workspace-profile {
+  margin-bottom: 10px;
+}
+.sidebar-funds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 18px;
+  flex-shrink: 0;
+}
+.sidebar-fund {
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  min-height: 38px;
+  padding: 6px 7px;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-fund svg {
+  color: var(--color-muted);
+  flex: 0 0 auto;
+}
+.sidebar-fund-amount {
+  min-width: 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.sidebar-fund:hover,
+.sidebar-fund:focus-visible {
+  border-color: var(--color-muted);
+}
+.sidebar-fund:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+.sidebar-fund-tooltip {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 7px);
+  left: 0;
+  width: max-content;
+  max-width: 220px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--color-ink);
+  color: white;
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.sidebar-fund-tooltip strong,
+.sidebar-fund-tooltip small {
+  display: block;
+}
+.sidebar-fund-tooltip strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.sidebar-fund-tooltip small {
+  margin-top: 3px;
+  color: #c7c5c1;
+  font-size: 10px;
+}
+.sidebar-fund:hover .sidebar-fund-tooltip,
+.sidebar-fund:focus-visible .sidebar-fund-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+@media (max-width: 760px) {
+  .sidebar-funds {
+    display: none;
+    margin: 12px 0 0;
+  }
+  .sidebar-funds.mobile-open {
+    display: grid;
+  }
+}
+
+.sidebar-fund-skeleton {
+  width: 48px;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(211, 205, 196, 0.32);
+  animation: sidebar-fund-pulse 3.8s ease-in-out infinite;
+}
+@keyframes sidebar-fund-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-fund-skeleton {
+    animation: none;
+  }
+}

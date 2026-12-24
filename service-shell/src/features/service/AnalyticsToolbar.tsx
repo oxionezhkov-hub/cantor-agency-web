@@ -1,13 +1,14 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDownToLine, CalendarDays, RotateCcw, MapPin, LayoutList } from "lucide-react";
 import { ads } from "./data.ts";
-import { ANALYTICS_CITIES, ANALYTICS_COVERAGE, adTitleFilter } from "./analytics-model.ts";
+import { ANALYTICS_CITIES, adTitleFilter, type AnalyticsRange } from "./analytics-model.ts";
 import { ServiceDatePicker, ServiceSelect } from "./service-controls.tsx";
 import "./service-controls.css";
 
 export type AnalyticsToolbarProps = {
   from: string;
   to: string;
+  availableRange: AnalyticsRange;
   onFromChange: (value: string) => void;
   onToChange: (value: string) => void;
   adId: string;
@@ -25,6 +26,7 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
   const {
     from,
     to,
+    availableRange,
     onFromChange,
     onToChange,
     adId,
@@ -71,15 +73,15 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
       <div className="an-compact-presets" aria-label="Быстрый период">
         <button
           type="button"
-          aria-pressed={from === ANALYTICS_COVERAGE.from && to === ANALYTICS_COVERAGE.to}
-          onClick={() => choose(ANALYTICS_COVERAGE.from, ANALYTICS_COVERAGE.to)}
+          aria-pressed={from === availableRange.from && to === availableRange.to}
+          onClick={() => choose(availableRange.from, availableRange.to)}
         >
           Ноябрь
         </button>
         <button
           type="button"
-          aria-pressed={from === addDay(ANALYTICS_COVERAGE.to, -6) && to === ANALYTICS_COVERAGE.to}
-          onClick={() => choose(addDay(ANALYTICS_COVERAGE.to, -6), ANALYTICS_COVERAGE.to)}
+          aria-pressed={from === addDay(availableRange.to, -6) && to === availableRange.to}
+          onClick={() => choose(addDay(availableRange.to, -6), availableRange.to)}
         >
           7 дней
         </button>
@@ -97,7 +99,10 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
         onChange={onAdChange}
         options={[
           { value: "", label: "Все объявления" },
-          ...[...new Set(ads.map((ad) => ad.title))].map((title) => ({ value: adTitleFilter(title), label: title })),
+          ...[...new Set(ads.map((ad) => ad.title))].map((title) => ({
+            value: adTitleFilter(title),
+            label: title,
+          })),
         ]}
         mobileIcon={<LayoutList size={17} />}
         menuClassName="an-ad-menu"
@@ -125,7 +130,14 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
           <RotateCcw size={16} />
         </button>
       ) : null}
-      <button type="button" className={`an-export-compact ${dirty ? "an-export-when-clean" : ""}`} aria-label="Скачать CSV" title="Скачать CSV" disabled={invalid} onClick={onExport}>
+      <button
+        type="button"
+        className={`an-export-compact ${dirty ? "an-export-when-clean" : ""}`}
+        aria-label="Скачать CSV"
+        title="Скачать CSV"
+        disabled={invalid}
+        onClick={onExport}
+      >
         <ArrowDownToLine size={16} />
         <span>Скачать CSV</span>
       </button>

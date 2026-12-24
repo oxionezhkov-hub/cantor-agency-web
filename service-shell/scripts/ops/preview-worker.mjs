@@ -1,29 +1,57 @@
+import { isCommentRoute, workspaceComments } from "./workspace-comments.mjs";
+import { cabinetApi, cabinetIdentity, isCabinetApi, hasCabinetSession, fail } from "./cabinet-admin.mjs";
+import {liveRead} from "./avito-live.mjs";
 import { avitoAudit } from "./avito-audit.mjs";
 import { aiManager } from "./ai-manager.mjs";
 import { readDobrynina } from "./dobrynina-source.mjs";
 import { passwordAuthorized, imageSessionCookie, sessionAuthorized } from "./demo-session.mjs";
 import { campaignSuggestion } from "./campaign-ai.mjs";
-// The demo source exposes only fixed-account KV reads. No external API or writes.
+import { readTutorProfile, saveTutorProfile } from "./tutor-profile.mjs";
+import { tutorMaterials } from "./tutor-materials.mjs";
+// Workspace edits use fixed preview KV keys. Avito remains read-only.
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (isCommentRoute(path)) return workspaceComments(request, env, cabinetIdentity);
+    if (path === "/api/cabinet/campaign/suggest") {
+      const identity = await cabinetIdentity(request, env);
+      if (!identity || identity.role !== "tester" || identity.mustChangePassword) return fail("unauthorized", 401);
+      if (identity.sandbox) return fail("sandbox_has_no_avito", 409);
+      return campaignSuggestion(request, env, identity);
+    }
+
+    if (isCabinetApi(path)) {
+      try { return await cabinetApi(request, env); }
+      catch { return fail("cabinet_unavailable", 503); }
+    }
+    if (env.CABINET_ADMIN && (path.startsWith("/api/demo/") || path === "/api/campaign/suggest") &&
+        (env.CABINET_SOURCE_MODE === "synthetic" || env.CABINET_SOURCE_MODE === "avito" || hasCabinetSession(request))) {
+      return fail("cabinet_scope_required", 403);
+    }
+    if (path === "/api/demo/live") return liveRead(request,env);
     if (path === "/api/demo/avito-audit") return avitoAudit(request, env);
-    if (path === "/api/campaign/suggest") return campaignSuggestion(request, env);
+    if (path === "/api/demo/campaign/suggest" || path === "/api/campaign/suggest") return campaignSuggestion(request, env);
     const headers = {
       "x-robots-tag": "noindex, nofollow",
       "x-content-type-options": "nosniff",
-      "referrer-policy": "strict-origin-when-cross-origin",
+      "referrer-policy": ["/cabinet","/staff"].includes(path) ? "no-referrer" : "strict-origin-when-cross-origin",
     };
     if (path.startsWith("/api/demo/")) {
       const privateHeaders = {
         ...headers,
         "cache-control": "no-store, private",
-        vary: "x-demo-password",
+        vary: "cookie, x-demo-password",
       };
+      if (path === "/api/demo/tutor-materials") return tutorMaterials(request, env, privateHeaders);
       if (path === "/api/demo/ai-manager") {
         if (!(await passwordAuthorized(request, env.DEMO_PASSWORD_SHA256)) && !(await sessionAuthorized(request, env.DEMO_PASSWORD_SHA256))) return Response.json({error:"unauthorized"},{status:401,headers:privateHeaders});
         return aiManager(request,env,privateHeaders);
+      }
+      if (path === "/api/demo/tutor-profile") {
+        if (!(await sessionAuthorized(request, env.DEMO_PASSWORD_SHA256)))
+          return Response.json({ error: "unauthorized" }, { status: 401, headers: privateHeaders });
+        return saveTutorProfile(request, env, privateHeaders);
       }
       if (request.method !== "GET")
         return Response.json(
@@ -77,6 +105,9 @@ export default {
             const key = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
             return `${url.origin}/api/demo/image?key=${key}`;
           };
+          data.live = {};
+          data.tutorProfile = await readTutorProfile(env);
+          data.chats = data.chats.map(({messages,...chat})=>{const last=(messages||[]).at(-1);return {...chat,lastText:chat.lastText||last?.text||"",lastAuthor:chat.lastAuthor||last?.author,lastMessageId:last?.id};});
           data.tutorAvatarUrl = await localAvatar(data.tutorAvatarUrl);
           await Promise.all(data.chats.map(async (chat) => {
             chat.avatarUrl = await localAvatar(chat.avatarUrl);
@@ -97,7 +128,7 @@ export default {
       return Response.json(
         {
           error: "preview_only",
-          message: "Рабочие операции отключены. В демо доступны только защищённые маршруты чтения.",
+          message: "Этот маршрут недоступен в превью.",
         },
         { status: 503, headers: { ...headers, "cache-control": "no-store" } },
       );

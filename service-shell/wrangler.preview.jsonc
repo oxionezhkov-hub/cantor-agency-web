@@ -4,9 +4,9 @@
   "main": "scripts/ops/preview-worker.mjs",
   "compatibility_date": "2026-11-16",
   "ai": { "binding": "AI" },
-  "services": [{"binding":"AVITO_AUDIT_SOURCE","service":"cantor-avito-audit-source"}],
-  "vars": {"AVITO_AUDIT_ENABLED":"dobrynina-read-v1","AVITO_AUDIT_USER_ID":"388298238"},
-  "ratelimits": [{"name":"AVITO_AUDIT_LIMIT","namespace_id":"8328329","simple":{"limit":12,"period":60}},{ "name": "CAMPAIGN_LIMIT", "namespace_id": "8328328", "simple": { "limit": 4, "period": 60 } }],
+  "services": [{"binding":"AVITO_AUDIT_SOURCE","service":"cantor-avito-audit-source"},{"binding":"LIVE_READ_SOURCE","service":"cantor-avito-live-direct"}],
+  "vars": {"LIVE_READ_ENABLED":"direct-v1","AVITO_AUDIT_ENABLED":"dobrynina-read-v1","AVITO_AUDIT_USER_ID":"388298238"},
+  "ratelimits": [{"name":"LIVE_READ_LIMIT","namespace_id":"8328331","simple":{"limit":30,"period":60}},{"name":"AVITO_AUDIT_LIMIT","namespace_id":"8328329","simple":{"limit":12,"period":60}},{ "name": "CAMPAIGN_LIMIT", "namespace_id": "8328328", "simple": { "limit": 4, "period": 60 } }],
   "assets": {
     "directory": "dist/client",
     "binding": "ASSETS",
@@ -19,8 +19,8 @@
     { "binding": "DEMO_DASHBOARD", "id": "b0921ad0182347b091c7fe4947d91cba" },
     { "binding": "DEMO_DATA", "id": "258d0f7d3559467585fdef71f0d83cc3" },
   ],
-  // DEMO_PASSWORD_SHA256 is the SHA-256 digest of the agency password, set as
-  // an encrypted Worker secret. No password or Avito credential belongs here.
-  // Bindings are used only by the fixed-account GET projection in dobrynina-source.mjs.
+  // Keep the existing DEMO_PASSWORD_SHA256 binding on deployment. Its value
+  // and all preview secrets are managed outside Git.
+  // Workspace writes use only tutor-profile:* and tutor-material:* keys in DEMO_DATA.
   "observability": { "enabled": true, "traces": { "enabled": true } },
 }

@@ -71,7 +71,7 @@ function Ranking({
   );
 }
 export function AdsReport({ report }: { report: Report }) {
-  const available = report.coverage.daysWithData > 0;
+  const available = report.periodTotalsOnly || report.coverage.daysWithData > 0;
   return (
     <>
       <div className="an-grid an-equal an-report-rankings">
@@ -249,7 +249,7 @@ export function EconomyReport({
 }) {
   const c = report.crm,
     t = report.totals,
-    available = report.coverage.daysWithData > 0;
+    available = report.periodTotalsOnly || report.coverage.daysWithData > 0;
   if (!c) return <CityUnavailable onReset={onResetCity} />;
   const safe = (n: number) => (Number.isFinite(n) ? money(n) : "—");
   return (

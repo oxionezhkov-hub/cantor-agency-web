@@ -1,3 +1,11 @@
+import { cabinetUrl } from "../cabinet-admin/transport.ts";
+import {
+  readSandbox,
+  retrySandbox,
+  updateSandbox,
+  useSandboxStatus,
+  useSandboxValue,
+} from "./sandbox-state.ts";
 import {
   useEffect,
   useMemo,
@@ -30,11 +38,14 @@ import { ads as samples } from "./data";
 import "./ads-workspace.css";
 import { AdsSelect, AdsHelp } from "./ads-controls";
 import { bidModes, timeOptions } from "./ads-options";
-import { getPreviewData } from "./preview-data";
+import { PREVIEW_EVENT, getPreviewData } from "./preview-data";
+import { AdAssistant } from "./ad-assistant";
 import { AdCampaign } from "./ad-campaign";
 import { getAdPreflightWarnings } from "./ad-preflight";
 import { AdComparison } from "./ad-comparison";
 import { OfferMailings } from "./offer-mailings";
+import { liveListingFields, statusOrder } from "./ads-live-model";
+import { previewAdTotals } from "./preview-data";
 
 type Listing = {
   id: string;
@@ -95,8 +106,11 @@ const initial: State = {
     photos: getPreviewData()
       ? getPreviewData()!
           .ads.find((item) => item.id === a.id)
-          ?.photos?.map((_, p) => `/api/demo/image?adId=${encodeURIComponent(a.id)}&index=${p}`) ||
-        []
+          ?.photos?.map((photo, p) =>
+            getPreviewData()?.workspaceId
+              ? photo
+              : `/api/demo/image?adId=${encodeURIComponent(a.id)}&index=${p}`,
+          ) || []
       : [],
     shows: a.shows,
     views: a.views,
@@ -122,7 +136,18 @@ const initial: State = {
   history: [],
 };
 function load(): State {
-  if (getPreviewData()) return initial;
+  const preview = getPreviewData();
+  if (preview?.sandbox)
+    return readSandbox<State>("ads") ?? { items: [], sheet: "", tab: "", history: [] };
+  if (preview?.workspaceId) {
+    return {
+      items: preview.ads.map((ad) => liveListingFields(ad, previewAdTotals(ad.id))),
+      sheet: preview.feed?.sheetUrl ?? "",
+      tab: preview.feed?.tabs?.[0] ?? "Авито_выгрузка",
+      history: [],
+    };
+  }
+  if (preview) return initial;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "null");
     return s?.items && Array.isArray(s.history) ? s : initial;
@@ -210,7 +235,39 @@ function newListing(): Listing {
   };
 }
 export function AdsWorkspace({ focus }: { focus?: string }) {
-  const [state, setState] = useState<State>(load);
+  const [pageState, setState] = useState<State>(load);
+  const sandboxState = useSandboxValue<State>("ads");
+  const sandboxStatus = useSandboxStatus("ads");
+  const sandbox = Boolean(getPreviewData()?.sandbox);
+  const state = sandbox ? (sandboxState ?? pageState) : pageState;
+  const localChanges = useRef(new Map<string, Partial<Listing>>());
+  useEffect(() => {
+    const knownIds = new Set(initial.items.map((item) => item.id));
+    const sync = () => {
+      const p = getPreviewData();
+      if (!p || p.sandbox) return;
+      setState((current) => {
+        const previous = new Map(current.items.map((item) => [item.id, item]));
+        const present = new Set(p.ads.map((item) => item.id));
+        const items: Listing[] = p.ads.map((a) => ({
+          ...liveListingFields(
+            a,
+            knownIds.has(a.id) || p.workspaceId ? previewAdTotals(a.id) : null,
+          ),
+          ...localChanges.current.get(a.id),
+        }));
+        for (const [id] of localChanges.current) {
+          const local = previous.get(id);
+          if (!present.has(id) && local) items.push(local);
+        }
+        return { ...current, items };
+      });
+    };
+    window.addEventListener(PREVIEW_EVENT, sync);
+    sync();
+    return () => window.removeEventListener(PREVIEW_EVENT, sync);
+  }, []);
+
   const [tab, setTab] = useState(
     focus === "feeds" || focus === "history"
       ? "feeds"
@@ -224,13 +281,15 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
   const [bidDrafts, setBidDrafts] = useState<Record<string, string>>({});
   const [details, setDetails] = useState(false);
   const [singleCreation, setSingleCreation] = useState(false);
-  const [sort, setSort] = useState<{ key: string; asc: boolean }>({ key: "title", asc: true });
+  const [manualBatch, setManualBatch] = useState(false);
+  const [sort, setSort] = useState<{ key: string; asc: boolean }>({ key: "status", asc: false });
   const [photoIndex, setPhotoIndex] = useState(0);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [feedErrorsOpen, setFeedErrorsOpen] = useState(false);
   useEffect(() => {
     if (focus === "generate") {
       setSingleCreation(false);
+      setManualBatch(false);
       setTab("generate");
       setEdit(newListing());
       setEditorTab("content");
@@ -309,6 +368,48 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
     };
   }, [editing]);
   function persist(next: State) {
+    if (sandbox) {
+      try {
+        updateSandbox<State>("ads", (remote) => {
+          const base = remote ?? { items: [], history: [], sheet: "", tab: "" };
+          const before = new Map(state.items.map((item) => [item.id, item]));
+          const after = new Map(next.items.map((item) => [item.id, item]));
+          const items = base.items.filter((item) => !before.has(item.id) || after.has(item.id));
+          for (const [id, item] of after) {
+            const previous = before.get(id);
+            if (previous === item) continue;
+            const index = items.findIndex((entry) => entry.id === id);
+            if (!previous) {
+              if (index < 0) items.push(item);
+              continue;
+            }
+            if (index < 0) continue;
+            const current = { ...items[index] };
+            for (const key of Object.keys(item) as (keyof Listing)[]) {
+              if (!Object.is(previous[key], item[key]))
+                Object.assign(current, { [key]: item[key] });
+            }
+            items[index] = current;
+          }
+          return {
+            ...base,
+            items,
+            sheet: next.sheet !== state.sheet ? next.sheet : base.sheet,
+            tab: next.tab !== state.tab ? next.tab : base.tab,
+            history:
+              next.history !== state.history
+                ? [next.history[0], ...base.history].filter(Boolean).slice(0, 100)
+                : base.history,
+          };
+        });
+        return true;
+      } catch (error) {
+        setNotice(
+          error instanceof Error ? error.message : "Не удалось сохранить тестовое объявление.",
+        );
+        return false;
+      }
+    }
     if (getPreviewData()) {
       setState(next);
       setNotice("Изменения действуют до обновления страницы и не отправлены в Авито.");
@@ -324,6 +425,17 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
     }
   }
   function commit(items: Listing[], text: string) {
+    if (getPreviewData() && !sandbox) {
+      const before = new Map(state.items.map((item) => [item.id, item]));
+      for (const item of items) {
+        const old = before.get(item.id);
+        const changes = { ...localChanges.current.get(item.id) };
+        for (const key of Object.keys(item) as (keyof Listing)[]) {
+          if (!old || item[key] !== old[key]) Object.assign(changes, { [key]: item[key] });
+        }
+        if (Object.keys(changes).length) localChanges.current.set(item.id, changes);
+      }
+    }
     return persist({
       ...state,
       items,
@@ -362,9 +474,11 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
       if (tab === "generate") create();
       else setEdit(null);
       setNotice(
-        getPreviewData()
-          ? "Изменения действуют до обновления страницы и не отправлены в Авито."
-          : "Изменения сохранены в этом браузере.",
+        sandbox
+          ? ""
+          : getPreviewData()
+            ? "Изменения действуют до обновления страницы и не отправлены в Авито."
+            : "Изменения сохранены в этом браузере.",
       );
     }
   }
@@ -386,6 +500,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               denominator > 0
                 ? numerator / denominator
                 : null;
+            if (sort.key === "status") return -statusOrder(x.status);
             if (sort.key === "viewRate") return ratio(x.views, x.shows);
             if (sort.key === "showCost") return ratio(x.spend, x.shows);
             if (sort.key === "conversion") return ratio(x.contacts, x.views);
@@ -595,6 +710,19 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
       )}
       <div className="aw-editor-layout">
         <div className="aw-editor-body">
+          {getPreviewData()?.ads.find((a) => a.id === edit.id)?.photoCoverage?.kind ===
+          "messenger-thumbnail" ? (
+            <p className="aw-notice">
+              Доступна миниатюра из диалога Авито. Полная галерея объявления не загружена.
+            </p>
+          ) : null}
+          {getPreviewData()?.ads.find((a) => a.id === edit.id)?.photoCoverage?.kind ===
+          "owned-feed-gallery" ? (
+            <p className="aw-notice">
+              Фотографии из исходной таблицы этого объявления. Состав опубликованной галереи Авито
+              не подтверждён.
+            </p>
+          ) : null}
           {notice && (
             <div className="aw-notice" role="status">
               {notice}
@@ -667,6 +795,16 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
                   value={edit.text}
                   onChange={(e) => setEdit({ ...edit, text: e.target.value })}
                 />
+                {getPreviewData()?.ads.some(
+                  (ad) =>
+                    ad.id === edit.id &&
+                    ad.description === edit.text &&
+                    ad.descriptionCoverage?.source === "linked-feed",
+                ) && (
+                  <small className="aw-metrics-period">
+                    Текст из связанной автозагрузки по ID объявления.
+                  </small>
+                )}
                 {candidate?.kind === "text" && suggestion}
               </div>
               <div className="aw-editor-meta">
@@ -757,7 +895,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               <div className="aw-photo-grid">
                 {edit.photos.map((url, i) => (
                   <div className="aw-photo" key={`${url}-${i}`}>
-                    <img src={url} alt={`Фотография ${i + 1}`} />
+                    <img crossOrigin="use-credentials" src={cabinetUrl(url)} alt={`Фотография ${i + 1}`} />
                     <div>
                       <button
                         aria-label={`Переместить фото ${i + 1} влево`}
@@ -981,7 +1119,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           </div>
           <div className="aw-preview-image">
             {edit.photos[photoIndex % edit.photos.length] ? (
-              <img src={edit.photos[photoIndex % edit.photos.length]} alt="Фотография объявления" />
+              <img crossOrigin="use-credentials" src={cabinetUrl(edit.photos[photoIndex % edit.photos.length])} alt="Фотография объявления" />
             ) : (
               <ImagePlus size={36} />
             )}
@@ -1035,11 +1173,31 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
       </footer>
     </section>
   );
+  const sourceSnapshot = getPreviewData();
+  const metrics = sourceSnapshot?.adMetrics;
+  const metricCoverage = metrics?.items.filter(
+    ({ shows, views }) => shows != null && views != null,
+  ).length;
+  const linkedFeed = sourceSnapshot?.feed;
   return (
     <div className="aw">
-      <div hidden={tab !== "offers"}>
-        <OfferMailings ads={state.items} />
-      </div>
+      {sandboxStatus && (
+        <div className="sandbox-save-status" role="status">
+          {sandboxStatus}
+          {sandboxStatus.includes("не сохранены") && (
+            <button className="st-button" type="button" onClick={() => retrySandbox("ads")}>
+              Повторить сохранение
+            </button>
+          )}
+        </div>
+      )}
+      {sandbox ? (
+        tab === "offers" && <p className="aw-notice">Рассылки требуют подключения Авито.</p>
+      ) : (
+        <div hidden={tab !== "offers"}>
+          <OfferMailings ads={state.items} />
+        </div>
+      )}
       {notice && !edit && (
         <div className="aw-notice" role="status">
           {notice}
@@ -1117,12 +1275,6 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
             >
               Ставки
             </button>
-            {showBids && (
-              <AdsHelp label="О режиме ставок">
-                «Авто · источник» — обозначение из исходных данных. Как именно работает этот режим,
-                пока не подтверждено. Настройки в превью не отправляются в Авито.
-              </AdsHelp>
-            )}
             {selected.length > 0 && (
               <div className="aw-bulk">
                 <strong>Выбрано: {selected.length}</strong>
@@ -1177,6 +1329,13 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               </div>
             )}
           </div>
+          {sourceSnapshot?.workspaceId && (
+            <p className="aw-metrics-period">
+              {metrics
+                ? `${metrics.from} — ${metrics.to} · МСК. Показы и просмотры доступны для ${metricCoverage} из ${sourceSnapshot.ads.length} сохранённых объявлений. Прочерк означает, что показатель не получен.`
+                : "Статистика объявлений ещё не получена."}
+            </p>
+          )}
           <div className="aw-table-wrap">
             <table
               className="aw-table"
@@ -1229,7 +1388,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               </thead>
               <tbody>
                 {visible.map((a, i) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} data-comment-anchor={`ad-${a.id}`}>
                     <td>
                       <input
                         type="checkbox"
@@ -1248,7 +1407,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
                       <button className="aw-ad" onClick={() => open(a)}>
                         <span className={`aw-thumb aw-thumb-${i % 3}`}>
                           {a.photos[0] ? (
-                            <img src={a.photos[0]} alt="" />
+                            <img crossOrigin="use-credentials" src={cabinetUrl(a.photos[0])} alt="" />
                           ) : getPreviewData() ? (
                             <ImagePlus size={20} />
                           ) : (
@@ -1282,6 +1441,20 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
                           removed: "Снято",
                         }[a.status] || a.status}
                       </span>
+                      {getPreviewData()?.ads.find((item) => item.id === a.id)?.autoloadError && (
+                        <a
+                          className="aw-text-link aw-autoload-error"
+                          href="?section=ads&focus=feeds"
+                          title={
+                            getPreviewData()!.ads.find((item) => item.id === a.id)!.autoloadError
+                          }
+                        >
+                          {getPreviewData()!.ads.find((item) => item.id === a.id)!.autoloadError}
+                        </a>
+                      )}
+                      {getPreviewData()?.live?.ads &&
+                        !getPreviewData()?.ads.find((item) => item.id === a.id)
+                          ?.liveConfirmedAt && <small>Последнее сохранённое состояние</small>}
                     </td>
                     <td>{Number.isFinite(a.shows) ? a.shows?.toLocaleString("ru-RU") : "—"}</td>
                     {details && (
@@ -1409,7 +1582,42 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           </div>
         </div>
       )}
-      {tab === "feeds" && (
+      {tab === "feeds" && getPreviewData()?.workspaceId && (
+        <section className="aw-panel">
+          <div className="aw-panel-heading">
+            <h3>Таблица автозагрузки</h3>
+          </div>
+          {linkedFeed ? (
+            <>
+              <a className="aw-btn" href={linkedFeed.sheetUrl} target="_blank" rel="noreferrer">
+                <FileSpreadsheet size={15} /> Открыть Google Таблицу
+              </a>
+              <p>{linkedFeed.tabs.join(", ") || "Вкладки не указаны"}</p>
+              <p>{linkedFeed.enabled ? "Автозагрузка включена" : "Автозагрузка выключена"}</p>
+              {linkedFeed.builtAt ? (
+                <p>
+                  Последняя сборка{" "}
+                  {new Date(linkedFeed.builtAt).toLocaleString("ru-RU", {
+                    timeZone: "Europe/Moscow",
+                  })}{" "}
+                  МСК
+                </p>
+              ) : (
+                <p>Дата последней сборки неизвестна.</p>
+              )}
+              {linkedFeed.adCount != null && (
+                <p>Объявлений в сохранённой сборке: {linkedFeed.adCount}</p>
+              )}
+              {Boolean(linkedFeed.problems?.length) && (
+                <p>Ошибок в сохранённом отчёте: {linkedFeed.problems.length}</p>
+              )}
+            </>
+          ) : (
+            <p>Связь с таблицей ещё не подтверждена.</p>
+          )}
+        </section>
+      )}
+      {tab === "feeds" && !getPreviewData()?.workspaceId && (
         <div className={`aw-feed-layout ${sheetSaved ? "" : "first-step"}`}>
           <div className="aw-panel">
             <div className="aw-panel-heading">
@@ -1643,7 +1851,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
               </thead>
               <tbody>
                 {state.items.map((a) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} data-comment-anchor={`ad-${a.id}`}>
                     <td>
                       <button
                         className="aw-link"
@@ -1712,7 +1920,7 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           </div>
         </>
       )}
-      {tab === "feeds" && (
+      {tab === "feeds" && !getPreviewData()?.workspaceId && (
         <div className="aw-feed-history">
           <h2>История</h2>
           <div className="aw-history-list">
@@ -1741,7 +1949,24 @@ export function AdsWorkspace({ focus }: { focus?: string }) {
           </div>
         </div>
       )}
-      {tab === "generate" && !singleCreation && (
+      {tab === "generate" && !singleCreation && !manualBatch && (
+        <AdAssistant
+          sources={state.items}
+          onBatch={() => setManualBatch(true)}
+          onAdd={(drafts) =>
+            commit(
+              [...state.items, ...drafts.map((draft) => ({ ...newListing(), ...draft }))],
+              `Добавлено черновиков: ${drafts.length}`,
+            )
+          }
+        />
+      )}
+      {tab === "generate" && manualBatch && !singleCreation && (
+        <button className="aw-text-button" onClick={() => setManualBatch(false)}>
+          К созданию с ИИ
+        </button>
+      )}
+      {tab === "generate" && !singleCreation && manualBatch && (
         <AdCampaign
           sources={state.items}
           onSingle={() => setSingleCreation(true)}
