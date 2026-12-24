@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash, createHmac } from "node:crypto";
 
 const base = new URL(process.env.CABINET_TEST_URL ?? "http://127.0.0.1:8831");
 const password = process.env.CABINET_TEST_OWNER_PASSWORD;
 assert(password, "Set CABINET_TEST_OWNER_PASSWORD for the synthetic Worker");
+const fixtureKey = createHash("sha256").update(password).digest("hex");
+const signature = createHmac("sha256", fixtureKey).update("s:fixture.1").digest("hex").slice(0, 32);
+const adminLogin = { action: "sso", token: "fixture.1." + signature };
 const cookieFor = (response) => response.headers.get("set-cookie")?.split(";")[0];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function request(path, { cookie, body, status = 200, origin = base.origin } = {}) {
@@ -21,11 +25,11 @@ async function request(path, { cookie, body, status = 200, origin = base.origin 
 const root = "/api/admin/cabinets";
 await request(root, { status: 401 });
 await request("/api/admin/login", {
-  body: { password },
+  body: adminLogin,
   origin: "https://example.com",
   status: 403,
 });
-const owner = (await request("/api/admin/login", { body: { password } })).cookie;
+const owner = (await request("/api/admin/login", { body: adminLogin })).cookie;
 const inventory = (await request(root, { cookie: owner })).data.accounts;
 assert.equal(inventory.find(({ id }) => id === "000000000101").source, "synthetic");
 assert(inventory.every((account) => !("clientId" in account) && !("clientSecret" in account)));
