@@ -1,7 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDownToLine, CalendarDays, RotateCcw, MapPin, LayoutList } from "lucide-react";
 import { ads } from "./data.ts";
-import { ANALYTICS_CITIES, adTitleFilter, type AnalyticsRange } from "./analytics-model.ts";
+import { analyticsCities, adTitleFilter, type AnalyticsRange } from "./analytics-model.ts";
 import type { analyticsMonth } from "./analytics-month.ts";
 import { MONTHS, ServiceDatePicker, ServiceSelect } from "./service-controls.tsx";
 import "./service-controls.css";
@@ -118,7 +118,7 @@ export function AnalyticsToolbar(props: AnalyticsToolbarProps) {
         onChange={onCityChange}
         options={[
           { value: "", label: "Все города" },
-          ...ANALYTICS_CITIES.map((city) => ({ value: city, label: city })),
+          ...analyticsCities().map((city) => ({ value: city, label: city })),
         ]}
         mobileIcon={<MapPin size={17} />}
         className="an-city-select"

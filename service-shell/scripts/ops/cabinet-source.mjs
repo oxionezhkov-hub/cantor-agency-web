@@ -124,6 +124,35 @@ function chat(c, userId) {
     lastAuthor: last.author,
   };
 }
+export function listingCity(a) {
+  const explicit = a.address?.city || a.city;
+  if (explicit) return text(explicit, 120);
+  if (typeof a.address !== "string") return "";
+  const parts = a.address
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  for (const part of parts) {
+    if (
+      /обл(?:асть|[.]|$)|край$|республ|^респ[.]|округ|поселение|г[.]о[.]|р-н|район|^\d{6}$| АО$/iu.test(
+        part,
+      )
+    )
+      continue;
+    if (/^(?:ул[.]|улица |проспект |д[.] |мкр[.]|пер[.]|шоссе |метро |\d)/iu.test(part)) break;
+    return text(part.replace(/^г[.]\s*/i, ""), 120);
+  }
+  return "";
+}
+
+export function trafficRange(now, days) {
+  const moscow = now + 3 * 3600000;
+  const to = new Date(moscow - 86400000).toISOString().slice(0, 10);
+  const month = new Date(moscow).toISOString().slice(0, 8) + "01";
+  const rolling = new Date(moscow - (days || 14) * 86400000).toISOString().slice(0, 10);
+  return { from: days || month > rolling ? rolling : month, to };
+}
+
 function ad(a) {
   return {
     id: id(a.id),
@@ -131,13 +160,12 @@ function ad(a) {
     status: text(a.status, 50) || "unknown",
     price: typeof a.price === "number" ? a.price : null,
     url: /^https:\/\/(www\.)?avito\.ru\//.test(a.url || "") ? text(a.url, 1000) : "",
-    city: text(a.address?.city || a.city, 120),
+    city: listingCity(a),
     description: null,
   };
 }
 export async function readStatistics(env, token, userId, now = Date.now()) {
-  const dateTo = new Date(now + 3 * 3600000 - 86400000).toISOString().slice(0, 10);
-  const dateFrom = new Date(now + 3 * 3600000 - 14 * 86400000).toISOString().slice(0, 10);
+  const { from: dateFrom, to: dateTo } = trafficRange(now);
   const authorization = auth(token);
   // Avito exposes aggregate statistics through an expressly read-only POST.
   const data = await official(env, `/stats/v2/accounts/${userId}/items`, {
@@ -178,9 +206,8 @@ export async function readBalance(env, token, userId) {
     throw new SourceError("unexpected_source_response");
   return { real: result.real, bonus: result.bonus };
 }
-export async function readListingStatistics(env, token, userId, adIds, now = Date.now()) {
-  const from = new Date(now + 3 * 3600000 - 14 * 86400000).toISOString().slice(0, 10);
-  const to = new Date(now + 3 * 3600000 - 86400000).toISOString().slice(0, 10);
+export async function readListingStatistics(env, token, userId, adIds, now = Date.now(), days) {
+  const { from, to } = trafficRange(now, days);
   // The official statistics route accepts 1,000 listing IDs per request.
   const limit = 1000;
   const requested = new Set(

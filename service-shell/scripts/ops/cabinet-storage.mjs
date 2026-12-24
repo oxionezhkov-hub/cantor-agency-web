@@ -72,7 +72,16 @@ const CREATE = `
 `;
 const hour = 3600000;
 const refreshInterval = 6 * hour;
-const readSections = ["stats", "balance", "advance", "media", "ad-metrics", "autoload"];
+const readSections = [
+  "stats",
+  "balance",
+  "advance",
+  "media",
+  "ad-metrics",
+  "autoload",
+  "metrics-week",
+  "metrics-yesterday",
+];
 const encode = (value) => JSON.stringify(value);
 const own = (error, status) => ({ error, status });
 const encoder = new TextEncoder();
@@ -803,11 +812,14 @@ export class CabinetStorage extends DurableObject {
         } else if (value) this.storeSummaryItem(phase, value);
         if (phase === "stats") {
           const processed = value.accountDaily.length;
+          const total =
+            1 +
+            (Date.parse(value.defaultPeriod.to) - Date.parse(value.defaultPeriod.from)) / 86400000;
           job.coverage = {
             ...job.coverage,
-            stats: { complete: processed === 14, processed, total: 14 },
+            stats: { complete: processed === total, processed, total },
           };
-          if (processed !== 14) job.partial = true;
+          if (processed !== total) job.partial = true;
         }
         this.advanceSummary(job);
       } else {
@@ -852,7 +864,11 @@ export class CabinetStorage extends DurableObject {
       job.attempts = 0;
       job.error = null;
       job.status = job.phase === "done" ? (job.partial ? "partial" : "ready") : "running";
-      const wait = job.steps % IMPORT_STEPS_PER_BATCH === 0 ? 60_000 : 3_000;
+      const wait = ["ad-metrics", "metrics-week", "metrics-yesterday"].includes(job.phase)
+        ? 65_000
+        : job.steps % IMPORT_STEPS_PER_BATCH === 0
+          ? 60_000
+          : 3_000;
       job.nextAt = job.phase === "done" ? null : Date.now() + wait;
     } catch (error) {
       if ([401, 403].includes(error.status)) this.cachedToken = null;
@@ -933,7 +949,16 @@ export class CabinetStorage extends DurableObject {
     const ads = this.rows("SELECT id FROM items WHERE kind='ads' AND parent=''").map(
       ({ id }) => id,
     );
-    if (phase === "ad-metrics") return readListingStatistics(this.env, token, userId, ads);
+    if (["ad-metrics", "metrics-week", "metrics-yesterday"].includes(phase)) {
+      const now = Date.now();
+      const days =
+        phase === "metrics-week"
+          ? 7
+          : phase === "metrics-yesterday"
+            ? 1
+            : Math.max(1, new Date(now + 3 * 3600000).getUTCDate() - 1);
+      return readListingStatistics(this.env, token, userId, ads, now, days);
+    }
     const historical = await historicalDobryninaMedia(this.env, accountId, ads, digest);
     const feed = await readOwnedFeedMedia(
       this.env.CABINET_LEGACY_ACCOUNTS,
@@ -1260,6 +1285,7 @@ export class CabinetStorage extends DurableObject {
       balance: summary.balance,
       feed: summary.autoload || undefined,
       adMetrics: summary["ad-metrics"] || undefined,
+      periods: [summary["metrics-week"], summary["metrics-yesterday"]].filter(Boolean),
       workspaceId: job.id,
       ...(this.sandbox() ? { sandbox: true } : {}),
       tutor: this.connection(job.id).name,
@@ -1285,8 +1311,8 @@ export class CabinetStorage extends DurableObject {
         advance: summary.advance
           ? { rub: summary.advance.rub, observedAt: job.observed?.advance }
           : null,
-        days: summary.stats?.accountDaily || [],
-        coverage: { complete: summary.stats?.accountDaily?.length === 14 },
+        days: summary.stats?.accountDaily?.slice(-14) || [],
+        coverage: { complete: summary.stats?.accountDaily?.length >= 14 },
       },
       mediaCoverage: {
         source: summary.media?.feedAssets?.length
