@@ -63,7 +63,7 @@ async function staffSession(request, env) {
   const grant = await directory(env).staff({ action: "session", hash });
   return grant ? { grant, hash } : null;
 }
-async function staffScope(env, grant) {
+async function staffScope(env, grant, targetId) {
   if (grant.cabinetScope === "none") return [];
   const [inventory, current] = await Promise.all([
     directory(env).connections(),
@@ -85,7 +85,7 @@ async function staffScope(env, grant) {
         (grant.cabinetScope === "all" || project.managerId === grant.trackerAssigneeId),
     )
     .map(({ accountId: id, name }) => ({ id, name }));
-  const entries = [...live, ...sandboxes];
+  const entries = [...live, ...sandboxes].filter((entry) => !targetId || entry.id === targetId);
   const enabled = await Promise.all(entries.map((entry) => cabinet(env, entry.id).isActive()));
   return entries.filter((_, index) => enabled[index]);
 }
@@ -95,8 +95,7 @@ async function cabinetSession(request, env) {
   if (staffRaw(request)) {
     const session = await staffSession(request, env);
     const id = session?.grant.activeCabinetId;
-    if (!id || !(await staffScope(env, session.grant)).some((entry) => entry.id === id))
-      return null;
+    if (!id || !(await staffScope(env, session.grant, id)).length) return null;
     return {
       stub: cabinet(env, id),
       token: await delegation(session.hash, id),
