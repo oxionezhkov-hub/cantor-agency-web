@@ -59,7 +59,9 @@ export function LiveFreshness() {
   const namedSources = [
     ["ads", "Объявления"],
     ["media", "Аватар и фотографии"],
-    ["ad-metrics", "Показы и просмотры"],
+    ["ad-metrics", "Объявления за месяц"],
+    ["metrics-week", "Объявления за 7 дней"],
+    ["metrics-yesterday", "Объявления за вчера"],
     ["autoload", "Автозагрузка"],
     ["chats", "Диалоги"],
     ["messages", "История сообщений"],

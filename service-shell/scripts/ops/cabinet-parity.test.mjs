@@ -115,3 +115,24 @@ test("linked table matches the saved Avito account and sanitizes feed statistics
   assert.equal(await readLinkedFeed(store, "unknown"), null);
   assert(!JSON.stringify(data).includes("restricted"));
 });
+
+test("Moscow month covers all closed days and keeps the wallet window", async () => {
+  const { trafficRange, listingCity } = await import("./cabinet-source.mjs");
+  const now = Date.parse("2026-12-23T21:00:00Z");
+  assert.deepEqual(trafficRange(now), { from: "2026-12-01", to: "2026-12-23" });
+  assert.equal(trafficRange(now, 7).from, "2026-12-17");
+  assert.equal(trafficRange(now, 1).from, "2026-12-23");
+  assert.equal(trafficRange(Date.parse("2026-12-31T21:00Z")).from, "2026-12-18");
+  assert.equal(
+    listingCity({ address: "Московская обл., г.о. Красногорск, Красногорск, ул. Кирова" }),
+    "Красногорск",
+  );
+  assert.equal(
+    listingCity({
+      address: "Ленинградская обл., Выборгский р-н, Выборгское городское поселение, Выборг",
+    }),
+    "Выборг",
+  );
+  assert.equal(listingCity({ address: { city: "Москва" } }), "Москва");
+  assert.equal(listingCity({ address: "ул. Победы, 4" }), "");
+});

@@ -56,3 +56,49 @@ test("named analytics displays listing totals independently of daily account tot
   assert.equal(selected.coverage.daysWithData, 0);
   assert(Number.isNaN(buildAnalytics({ ...inputs, adId: "1", from: to }).totals.shows));
 });
+
+test("reconciled sparse reports rank cities and retain exact preset dates", () => {
+  const from = "2026-12-01",
+    to = "2026-12-02";
+  const ad = {
+    title: "Физика",
+    city: "Казань",
+    price: 10,
+    status: "active",
+    url: "",
+    description: null,
+  };
+  const day = { shows: 100, views: 10, contacts: 2, spendRub: 30 };
+  setPreviewData(
+    {
+      workspaceId: "example",
+      tutor: "Test",
+      subject: "",
+      readAt: to,
+      catalogAt: null,
+      chatsAt: null,
+      ads: [
+        { ...ad, id: "1" },
+        { ...ad, id: "2" },
+      ],
+      daily: [],
+      chats: [],
+      accountDaily: [
+        { date: from, ...day },
+        { date: to, ...day },
+      ],
+      adMetrics: {
+        from,
+        to,
+        items: [{ adId: "1", shows: 200, views: 20, contacts: 4, spendRub: 60 }],
+      },
+      periods: [{ from: to, to, items: [{ adId: "1", ...day }] }],
+    },
+    "",
+  );
+  refreshPreviewRows();
+  const inputs = { from, to, crm: demoCrm };
+  assert.equal(buildAnalytics(inputs).byCity[0].contacts, 4);
+  assert.equal(buildAnalytics({ ...inputs, from: to, city: "Казань" }).totals.views, 10);
+  assert.ok(Number.isNaN(buildAnalytics({ ...inputs, to: from, city: "Казань" }).totals.views));
+});

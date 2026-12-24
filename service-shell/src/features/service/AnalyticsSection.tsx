@@ -432,7 +432,7 @@ export function AnalyticsSection({ focus, now }: { focus?: string; now: number }
                 {report.periodTotalsOnly
                   ? "Доступны итоги за период. Разбивка по дням для выбранных объявлений не получена."
                   : hasTraffic
-                    ? "Рекламные данные есть только за часть периода."
+                    ? `Авито передал данные за ${report.coverage.daysWithData} из ${report.coverage.daysRequested} дней. Итоги рассчитаны по доступным дням.`
                     : "За выбранные даты рекламных данных нет."}
               </p>
             </div>
@@ -465,13 +465,25 @@ export function AnalyticsSection({ focus, now }: { focus?: string; now: number }
                   label="Диагностики"
                   hintTitle="Соотношение диагностик и контактов за период; события не обязательно относятся к одним людям. Стоимость: расходы периода на одну диагностику."
                   value={c ? integer(c.completedAppointments) : "—"}
-                  hint={`${pct(report.coverage.complete && c && Number.isFinite(c.completedAppointments) && t.contacts > 0 ? (c.completedAppointments / t.contacts) * 100 : null)} за период · ${mRub(report.coverage.complete && c && c.completedAppointments > 0 ? t.spendRub / c.completedAppointments : null)}`}
+                  hint={
+                    !c
+                      ? "Нет разбивки по городам"
+                      : !Number.isFinite(c.completedAppointments)
+                        ? "Нет данных о проведённых диагностиках в CRM"
+                        : `${pct(report.coverage.complete && c && Number.isFinite(c.completedAppointments) && t.contacts > 0 ? (c.completedAppointments / t.contacts) * 100 : null)} за период · ${mRub(report.coverage.complete && c && c.completedAppointments > 0 ? t.spendRub / c.completedAppointments : null)}`
+                  }
                 />
                 <Metric
                   label="Продажи"
                   hintTitle="Соотношение продаж и диагностик за период; события не обязательно относятся к одним людям. Стоимость: расходы периода на одну продажу."
                   value={c ? integer(c.newStudents) : "—"}
-                  hint={`${pct(report.coverage.complete && c && Number.isFinite(c.newStudents) && c.completedAppointments > 0 ? (c.newStudents / c.completedAppointments) * 100 : null)} за период · ${mRub(report.coverage.complete && c && c.newStudents > 0 ? t.spendRub / c.newStudents : null)}`}
+                  hint={
+                    !c
+                      ? "Нет разбивки по городам"
+                      : !Number.isFinite(c.newStudents)
+                        ? "Нет данных о первых оплатах в CRM"
+                        : `${pct(report.coverage.complete && c && Number.isFinite(c.newStudents) && c.completedAppointments > 0 ? (c.newStudents / c.completedAppointments) * 100 : null)} за период · ${mRub(report.coverage.complete && c && c.newStudents > 0 ? t.spendRub / c.newStudents : null)}`
+                  }
                 />
               </div>
               <Chart

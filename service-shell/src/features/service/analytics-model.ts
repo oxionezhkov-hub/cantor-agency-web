@@ -25,15 +25,16 @@ export const ANALYTICS_COVERAGE: AnalyticsRange = getPreviewData()?.defaultPerio
   from: "2026-11-01",
   to: "2026-11-16",
 };
-export const ANALYTICS_CITIES: readonly string[] = getPreviewData()
-  ? [
-      ...new Set(
-        getPreviewData()!
-          .ads.map((a) => a.city)
-          .filter(Boolean),
-      ),
-    ]
-  : ["Москва", "Область"];
+export const analyticsCities = (): readonly string[] =>
+  getPreviewData()
+    ? [
+        ...new Set(
+          getPreviewData()!
+            .ads.map((a) => a.city)
+            .filter(Boolean),
+        ),
+      ]
+    : ["Москва", "Область"];
 export type AdDailyStat = {
   date: string;
   adId: string;
@@ -247,6 +248,11 @@ function crmRows(state: CrmState, range: AnalyticsRange, adId?: string) {
     const row = within(refund.refundedAt);
     if (row) row.refundedRub += refund.amountMinor / 100;
   }
+  const workspace = getPreviewData()?.workspaceId;
+  const localCrm = workspace && state.workspaceId === workspace;
+  const hasAppointments =
+    localCrm && state.appointments.some((a) => a.status === "completed" && a.completedAt);
+  const hasPayments = localCrm && state.payments.length > 0;
   const daily = [...rows].map(([date, row]) => ({
     date,
     ...row,
@@ -255,16 +261,20 @@ function crmRows(state: CrmState, range: AnalyticsRange, adId?: string) {
     netReceivedRub: Math.round((row.receivedRub - row.refundedRub) * 100) / 100,
     ...(getPreviewData()
       ? {
-          completedAppointments: adId
-            ? NaN
-            : (getPreviewData()!.daily.find((r) => r.date === date)?.diagnostics ?? NaN),
-          newStudents: adId
-            ? NaN
-            : (getPreviewData()!.daily.find((r) => r.date === date)?.sales ?? NaN),
+          completedAppointments: hasAppointments
+            ? row.completedAppointments
+            : adId
+              ? NaN
+              : (getPreviewData()!.daily.find((r) => r.date === date)?.diagnostics ?? NaN),
+          newStudents: hasPayments
+            ? row.newStudents
+            : adId
+              ? NaN
+              : (getPreviewData()!.daily.find((r) => r.date === date)?.sales ?? NaN),
           bookedAppointments: row.bookedAppointments,
-          receivedRub: NaN,
-          refundedRub: NaN,
-          netReceivedRub: NaN,
+          receivedRub: hasPayments ? row.receivedRub : NaN,
+          refundedRub: hasPayments ? row.refundedRub : NaN,
+          netReceivedRub: hasPayments ? row.receivedRub - row.refundedRub : NaN,
         }
       : {}),
   }));
@@ -331,19 +341,35 @@ export function buildAnalytics(
   const findPeriod = ({ from, to }: AnalyticsRange) => {
     if (!source?.accountDaily) return undefined;
     if (!named) return previewPeriod(from, to);
-    const metrics = source.adMetrics;
+    const metrics = source.periods?.find((p) => p.from === from && p.to === to) ?? source.adMetrics;
     if (!metrics || metrics.from !== from || metrics.to !== to) return undefined;
-    return {
-      from,
-      to,
-      items: metrics.items.map(({ adId, shows, views, contacts, spendRub }) => ({
-        adId,
-        shows: shows ?? NaN,
-        views: views ?? NaN,
-        contacts: contacts ?? NaN,
-        spendRub: spendRub ?? NaN,
-      })),
-    };
+    // Sparse Avito item groups can omit listings without traffic. Only infer
+    // empty rows if all four sums independently match the full daily report.
+    const days = source.accountDaily.filter((r) => r.date >= from && r.date <= to);
+    const values = metrics.items.map(({ adId, shows, views, contacts, spendRub }) => ({
+      adId,
+      shows: shows ?? NaN,
+      views: views ?? NaN,
+      contacts: contacts ?? NaN,
+      spendRub: spendRub ?? NaN,
+    }));
+    const keys = ["shows", "views", "contacts", "spendRub"] as const;
+    const listed = new Set(values.map((v) => v.adId));
+    const sums = marketingTotals(values),
+      account = marketingTotals(days);
+    if (
+      days.length === analyticsDates({ from, to }).length &&
+      new Set(days.map((d) => d.date)).size === days.length &&
+      listed.size === values.length &&
+      values.length &&
+      keys.every((k) => Math.round(sums[k] * 100) === Math.round(account[k] * 100))
+    ) {
+      for (const ad of source.ads)
+        if (!listed.has(ad.id)) {
+          values.push({ adId: ad.id, shows: 0, views: 0, contacts: 0, spendRub: 0 });
+        }
+    }
+    return { from, to, items: values };
   };
   const period = findPeriod(input);
   const previousPeriod = findPeriod(previousRange);
@@ -439,18 +465,20 @@ export function buildAnalytics(
         ? sumPeriod(period, new Set([ad.id]))
         : marketingTotals(rows.filter((r) => r.adId === ad.id))),
     })),
-    byCity: ANALYTICS_CITIES.filter((city) => !input.city || city === input.city).map((city) => ({
-      id: city,
-      name: city,
-      ...(source
-        ? sumPeriod(
-            period,
-            new Set(
-              sourceAds.filter((a) => a.cities.some((c) => c.city === city)).map((a) => a.id),
-            ),
-          )
-        : marketingTotals(rows.filter((r) => r.city === city))),
-    })),
+    byCity: analyticsCities()
+      .filter((city) => !input.city || city === input.city)
+      .map((city) => ({
+        id: city,
+        name: city,
+        ...(source
+          ? sumPeriod(
+              period,
+              new Set(
+                sourceAds.filter((a) => a.cities.some((c) => c.city === city)).map((a) => a.id),
+              ),
+            )
+          : marketingTotals(rows.filter((r) => r.city === city))),
+      })),
     byAdCity: source
       ? sourceAds.flatMap((ad) =>
           ad.cities
@@ -466,17 +494,19 @@ export function buildAnalytics(
       : ads
           .filter((ad) => adMatchesFilter(ad.id, input.adId))
           .flatMap((ad) =>
-            ANALYTICS_CITIES.filter(
-              (city) =>
-                (!input.city || city === input.city) &&
-                DEMO_AD_DAILY.some((r) => r.adId === ad.id && r.city === city),
-            ).map((city) => ({
-              id: `${ad.id}:${city}`,
-              adId: ad.id,
-              city,
-              name: `${ad.title} · ${city}`,
-              ...marketingTotals(rows.filter((r) => r.adId === ad.id && r.city === city)),
-            })),
+            analyticsCities()
+              .filter(
+                (city) =>
+                  (!input.city || city === input.city) &&
+                  DEMO_AD_DAILY.some((r) => r.adId === ad.id && r.city === city),
+              )
+              .map((city) => ({
+                id: `${ad.id}:${city}`,
+                adId: ad.id,
+                city,
+                name: `${ad.title} · ${city}`,
+                ...marketingTotals(rows.filter((r) => r.adId === ad.id && r.city === city)),
+              })),
           ),
     crm: crm
       ? {
