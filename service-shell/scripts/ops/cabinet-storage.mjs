@@ -38,6 +38,8 @@ import {
 } from "./cabinet-source.mjs";
 
 const CREATE = `
+  CREATE TABLE IF NOT EXISTS login_directory (login TEXT PRIMARY KEY, workspace TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS cabinet_activity (slot INTEGER PRIMARY KEY CHECK(slot=1), active INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS connection (id TEXT PRIMARY KEY, metadata TEXT NOT NULL, encrypted TEXT);
   CREATE TABLE IF NOT EXISTS job (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, parent TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind, parent, id));
@@ -134,7 +136,66 @@ export class CabinetStorage extends DurableObject {
   staff(command) {
     return staffCommand(this, command);
   }
+  // Reserve aliases permanently. Reissuing for the same cabinet keeps the login stable.
+  reserveLogin(base, id) {
+    let login = base;
+    for (let suffix = 2; ; suffix++) {
+      const owner = this.lookupLogin(login);
+      if (owner === id) return login;
+      if (!owner) {
+        this.sql.exec("INSERT INTO login_directory VALUES (?,?)", login, id);
+        return login;
+      }
+      login = base + "-" + suffix;
+    }
+  }
+  lookupLogin(login) {
+    return (
+      this.one("SELECT workspace FROM login_directory WHERE login=?", login)?.workspace ?? null
+    );
+  }
+  isActive() {
+    return this.one("SELECT active FROM cabinet_activity WHERE slot=1")?.active !== 0;
+  }
+  async setActivity(active) {
+    if (!this.job()) return own("cabinet_not_found", 404);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("INSERT OR REPLACE INTO cabinet_activity VALUES (1,?)", Number(active));
+      if (!active) {
+        this.sql.exec("DELETE FROM sessions");
+        this.sql.exec("DELETE FROM access_sessions");
+        this.sql.exec("DELETE FROM staff_delegations");
+      }
+    });
+    if (active && !this.sandbox()) await this.ctx.storage.setAlarm(Date.now() + 250);
+    return { active };
+  }
+  async issueLogin(login, name, employeeId = "cabinet") {
+    const secret = await newPassword(this.env);
+    if (employeeId === "cabinet" && !this.job()) return own("cabinet_not_found", 404);
+    if (
+      employeeId !== "cabinet" &&
+      !this.one("SELECT id FROM staff_grants WHERE id=? AND revoked_at IS NULL", employeeId)
+    )
+      return own("staff_not_found", 404);
+    if (this.one("SELECT id FROM employees WHERE login=? AND id!=?", login, employeeId))
+      return own("employee_exists", 409);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM sessions WHERE employee_id=?", employeeId);
+      this.sql.exec("DELETE FROM staff_sessions WHERE staff_id=?", employeeId);
+      this.sql.exec(
+        "INSERT OR REPLACE INTO employees VALUES (?,?,?,?,?,NULL,NULL)",
+        employeeId,
+        login,
+        name,
+        secret.salt,
+        secret.verifier,
+      );
+    });
+    return { login, password: secret.password };
+  }
   attachStaff(token, grant) {
+    if (!this.isActive()) return false;
     if (!this.job() || grant.expiry <= Date.now()) return false;
     this.sql.exec("DELETE FROM staff_delegations WHERE expiry<=?", Date.now());
     this.sql.exec(
@@ -307,6 +368,7 @@ export class CabinetStorage extends DurableObject {
     } = job;
     return {
       id,
+      active: this.isActive(),
       status,
       phase,
       page,
@@ -337,13 +399,23 @@ export class CabinetStorage extends DurableObject {
     const accessLinks = this.rows(
       "SELECT id, name, created_at AS createdAt, revoked_at AS revokedAt FROM access_links ORDER BY created_at DESC",
     );
-    const legacy = employees.map(({ id, name, revokedAt }) => ({
-      id,
-      name,
-      revokedAt,
-      legacy: true,
-    }));
-    return { cabinet: info, accessLinks, legacy, imported, portrait: this.portraitInfo() ?? null };
+    const legacy = employees
+      .filter((e) => e.id !== "cabinet")
+      .map(({ id, name, revokedAt }) => ({
+        id,
+        name,
+        revokedAt,
+        legacy: true,
+      }));
+    return {
+      active: Boolean(info?.active),
+      login: this.employee("cabinet")?.login ?? null,
+      cabinet: info,
+      accessLinks,
+      legacy,
+      imported,
+      portrait: this.portraitInfo() ?? null,
+    };
   }
   portraitInfo() {
     return this.one("SELECT key,updated AS uploadedAt FROM cabinet_portrait WHERE slot=1");
@@ -433,6 +505,7 @@ export class CabinetStorage extends DurableObject {
     return { cabinet: this.summary(), replayed: false };
   }
   async refresh(session) {
+    if (!this.isActive()) return own("cabinet_inactive", 409);
     if (this.sandbox()) return own("sandbox_has_no_avito", 409);
     if (session) {
       const identity = this.identify(session);
@@ -653,7 +726,7 @@ export class CabinetStorage extends DurableObject {
     });
   }
   async alarm() {
-    if (this.sandbox()) return;
+    if (!this.isActive() || this.sandbox()) return;
     const job = this.job();
     if (!job) return;
     if (!["queued", "running"].includes(job.status)) {
@@ -1058,6 +1131,7 @@ export class CabinetStorage extends DurableObject {
     };
   }
   identify(token) {
+    if (!this.isActive()) return null;
     const staff = this.one(
       "SELECT staff_id,name FROM staff_delegations WHERE token=? AND expiry>?",
       token,
@@ -1078,7 +1152,7 @@ export class CabinetStorage extends DurableObject {
       token,
       Date.now(),
     );
-    if (access) return this.accessIdentity(access);
+    if (access && this.env.CABINET_SOURCE_MODE === "synthetic") return this.accessIdentity(access);
     const employee = this.one(
       "SELECT employees.* FROM sessions JOIN employees ON employee_id=employees.id WHERE token=? AND expiry>?",
       token,
@@ -1086,7 +1160,7 @@ export class CabinetStorage extends DurableObject {
     );
     return this.identity(employee);
   }
-  async login(login, password) {
+  async login(login, password, staffId = null) {
     const candidate = this.one("SELECT * FROM employees WHERE login=?", login);
     const actual = await verifier(
       this.env,
@@ -1097,7 +1171,12 @@ export class CabinetStorage extends DurableObject {
     const token = random();
     const hash = await digest(token);
     const current = candidate && this.employee(candidate.id);
-    if (!current || !equal(actual, current.verifier)) return null;
+    if (!this.isActive() || !current || !equal(actual, current.verifier)) return null;
+    if (staffId) {
+      if (staffId !== current.id) return null;
+      const grant = this.staff({ action: "telegram", staffId, sessionHash: hash });
+      return grant ? { token, grant } : null;
+    }
     const identity = this.identity(current);
     if (!identity) return null;
     this.sql.exec("DELETE FROM sessions WHERE expiry<=?", Date.now());

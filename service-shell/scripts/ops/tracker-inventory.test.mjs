@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cabinetApi, digest } from "./cabinet-admin.mjs";
+import { cabinetApi, ownerSignature } from "./cabinet-admin.mjs";
 
 test("owner lists verified active tracker connections and only an explicit click starts import", async () => {
   const calls = [];
@@ -22,7 +22,6 @@ test("owner lists verified active tracker connections and only an explicit click
   const env = {
     CABINET_SOURCE_MODE: "avito",
     CABINET_LOGIN_LIMIT: { limit: async () => ({ success: true }) },
-    CABINET_OWNER_PASSWORD_SHA256: await digest("owner-test"),
     CABINET_SESSION_SECRET: "owner-test-secret",
     CABINET_LEGACY_ACCOUNT_IDS: previous,
     CABINET_TASKS_OWNER_ACTIVATION: "enabled",
@@ -34,13 +33,20 @@ test("owner lists verified active tracker connections and only an explicit click
       get: async (name) => {
         if (name === "at:owners") return { linked: { userId: "staff-stanislav" } };
         if (name === "at:team")
-          return { users: [{ id: "staff-stanislav", name: "Станислав", active: true }] };
+          return {
+            secret: "test-team",
+            users: [
+              { id: "oleg", active: true, tgId: "12", v: 1, role: "owner" },
+              { id: "staff-stanislav", name: "Станислав", active: true },
+            ],
+          };
         return projects.find(({ id }) => name === `project:${id}`);
       },
     },
     CABINET_LEGACY_ACCOUNTS: { get: async (name) => account(name.slice(8)) },
     CABINET_ADMIN: {
       getByName: () => ({
+        staff: async () => [],
         connections: async () => [],
         connection: async () => null,
         summary: async () => null,
@@ -58,7 +64,11 @@ test("owner lists verified active tracker connections and only an explicit click
       ...(body && { body: JSON.stringify(body) }),
     });
   assert.equal((await cabinetApi(make("cabinets"), env)).status, 401);
-  const auth = await cabinetApi(make("login", { password: "owner-test" }), env);
+  const signature = await ownerSignature("s:oleg.1", "test-team");
+  const auth = await cabinetApi(
+    make("login", { action: "sso", token: "oleg.1." + signature.slice(0, 32) }),
+    env,
+  );
   const cookie = auth.headers.get("set-cookie").split(";")[0];
   const response = await cabinetApi(make("cabinets", null, cookie), env);
   const inventory = await response.json();

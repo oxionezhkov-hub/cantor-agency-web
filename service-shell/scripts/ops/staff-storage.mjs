@@ -30,7 +30,23 @@ export function staffCommand(store, command) {
   const { action, staffId, grant, hash, newId, workspaceId } = command;
   const { sql } = store;
   if (action === "list")
-    return store.rows("SELECT * FROM staff_grants ORDER BY name,id").map(staffView);
+    return store
+      .rows(
+        "SELECT g.*,e.login FROM staff_grants g LEFT JOIN employees e ON e.id=g.id ORDER BY g.name,g.id",
+      )
+      .map((row) => ({ ...staffView(row), login: row.login }));
+  if (action === "telegram") {
+    if (!store.one("SELECT id FROM staff_grants WHERE id=? AND revoked_at IS NULL", staffId))
+      return null;
+    sql.exec("DELETE FROM staff_sessions WHERE expiry<=?", Date.now());
+    sql.exec(
+      "INSERT INTO staff_sessions VALUES (?,?,?,NULL)",
+      command.sessionHash,
+      staffId,
+      Date.now() + lifetime,
+    );
+    return staffCommand(store, { action: "session", hash: command.sessionHash });
+  }
   if (action === "exchange") {
     const row = store.one(
       "SELECT id FROM staff_grants WHERE access_hash=? AND revoked_at IS NULL",
@@ -105,6 +121,7 @@ export function staffCommand(store, command) {
         sql.exec("UPDATE staff_grants SET access_hash=?,revoked_at=NULL WHERE id=?", hash, staffId);
       else sql.exec("UPDATE staff_grants SET revoked_at=? WHERE id=?", Date.now(), staffId);
       sql.exec("DELETE FROM staff_sessions WHERE staff_id=?", staffId);
+      sql.exec("DELETE FROM employees WHERE id=?", staffId);
     });
     return { link: staffView(store.one("SELECT * FROM staff_grants WHERE id=?", staffId)) };
   }

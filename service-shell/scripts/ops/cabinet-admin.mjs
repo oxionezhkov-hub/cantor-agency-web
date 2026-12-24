@@ -1,3 +1,5 @@
+import { telegramAdmin, telegramLogin } from "./cabinet-telegram.mjs";
+import { cabinetLogin } from "./cabinet-login.mjs";
 import { readCabinetPortrait } from "./cabinet-portrait.mjs";
 import { cabinetProfilePatch } from "./cabinet-tutor-context.mjs";
 import { fetchOwnedFeedImage } from "./cabinet-owned-feed-media.mjs";
@@ -30,7 +32,7 @@ export function equal(a, b) {
   for (let i = 0; i < a.length; i++) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return difference === 0;
 }
-async function ownerSignature(value, secret) {
+export async function ownerSignature(value, secret) {
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
@@ -40,15 +42,15 @@ async function ownerSignature(value, secret) {
   );
   return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
 }
-const cookie = (name, value, maxAge) =>
+export const cookie = (name, value, maxAge) =>
   `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
-const cookieValue = (request, name) =>
+export const cookieValue = (request, name) =>
   request.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))?.[1] || "";
 const cabinet = (env, id) => env.CABINET_ADMIN.getByName(`cabinet:${id}`);
-const directory = (env) => env.CABINET_ADMIN.getByName("directory");
+export const directory = (env) => env.CABINET_ADMIN.getByName("directory");
 const sessionParts = (request) =>
   cookieValue(request, "cantor_test_session").match(/^([a-f0-9]{12})\.([a-f0-9]{64})$/);
-const staffCookie = "cantor_staff_session";
+const staffCookie = "cantor_staff_v2";
 const staffRaw = (request) => cookieValue(request, staffCookie);
 const validToken = (token) => typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
 export function hasCabinetSession(request) {
@@ -83,7 +85,9 @@ async function staffScope(env, grant) {
         (grant.cabinetScope === "all" || project.managerId === grant.trackerAssigneeId),
     )
     .map(({ accountId: id, name }) => ({ id, name }));
-  return [...live, ...sandboxes];
+  const entries = [...live, ...sandboxes];
+  const enabled = await Promise.all(entries.map((entry) => cabinet(env, entry.id).isActive()));
+  return entries.filter((_, index) => enabled[index]);
 }
 const delegation = (hash, workspaceId) => digest(`staff-delegation:${hash}:${workspaceId}`);
 async function cabinetSession(request, env) {
@@ -106,21 +110,13 @@ async function cabinetSession(request, env) {
     : null;
 }
 async function ownerAuthorized(request, env) {
-  if (!env.CABINET_OWNER_PASSWORD_SHA256 || !env.CABINET_SESSION_SECRET) return false;
-  const parts = cookieValue(request, "cantor_owner_session").match(/^(\d{10})\.([a-f0-9]{64})$/);
-  const now = Math.floor(Date.now() / 1000);
-  return Boolean(
-    parts &&
-    Number(parts[1]) >= now &&
-    Number(parts[1]) <= now + 43200 &&
-    equal(parts[2], await ownerSignature(parts[1], env.CABINET_SESSION_SECRET)),
-  );
+  return (await telegramAdmin(request, env))?.role === "owner";
 }
 export async function cabinetIdentity(request, env) {
   const path = new URL(request.url).pathname;
   if (path.startsWith("/api/admin/")) {
-    if (await ownerAuthorized(request, env)) return { role: "owner" };
-    const session = await staffSession(request, env);
+    const session = await telegramAdmin(request, env);
+    if (session?.role === "owner") return { role: "owner" };
     return session?.grant.admin
       ? {
           role: "staff",
@@ -277,10 +273,10 @@ async function inventory(env, cursor) {
   for (let i = 0; i < entries.length; i += 8) {
     accounts.push(
       ...(await Promise.all(
-        entries.slice(i, i + 8).map(async (entry) => ({
-          ...entry,
-          cabinet: await cabinet(env, entry.id).summary(),
-        })),
+        entries.slice(i, i + 8).map(async (entry) => {
+          const summary = await cabinet(env, entry.id).summary();
+          return { ...entry, active: Boolean(summary?.active), cabinet: summary };
+        }),
       )),
     );
   }
@@ -370,6 +366,7 @@ async function staffPayload(env, grant, scope) {
 async function staffApi(request, env, path, body) {
   const method = request.method;
   if (path === "/api/staff/exchange" && method === "POST") {
+    if (env.CABINET_SOURCE_MODE !== "synthetic") return fail("link_retired", 410);
     if (await limited(env, "staff", request))
       return fail("rate_limited", 429, { "retry-after": "60" });
     if (!validToken(body.token)) return fail("invalid_access_link", 401);
@@ -410,6 +407,24 @@ async function staffLogout(env, hash) {
   headers.append("set-cookie", cookie("cantor_test_session", "", 0));
   return Response.json({ ok: true }, { headers });
 }
+async function issueCredentials(env, id, body, staff = false) {
+  const base = cabinetLogin(body.surname, body.name);
+  if (!base) return fail("invalid_person_name");
+  const store = directory(env);
+  const target = staff ? store : cabinet(env, id);
+  if (staff) {
+    if (!(await store.staff({ action: "list" })).some((row) => row.id === id && !row.revokedAt))
+      return fail("staff_not_found", 404);
+  } else if (!(await target.summary())) return fail("cabinet_not_found", 404);
+  const login = await store.reserveLogin(base, staff ? "staff:" + id : id);
+  return asResult(
+    await target.issueLogin(
+      login,
+      body.name.trim() + " " + body.surname.trim(),
+      staff ? id : "cabinet",
+    ),
+  );
+}
 async function manageStaff(env, method, body) {
   const store = directory(env);
   if (method === "GET") {
@@ -421,6 +436,7 @@ async function manageStaff(env, method, body) {
   }
   if (method !== "POST") return fail("method_not_allowed", 405);
   const { action, staffId } = body;
+  if (action === "credentials") return issueCredentials(env, staffId, body, true);
   if (!["create", "update", "reissue", "revoke"].includes(action))
     return fail("invalid_staff_action");
   if (action !== "create" && !/^[a-f0-9]{24}$/.test(staffId || "")) return fail("invalid_staff_id");
@@ -451,7 +467,10 @@ async function manageStaff(env, method, body) {
     hash: token ? await digest(token) : null,
   });
   if (response.error) return asResult(response);
-  return result({ ...response, ...(token ? { token } : {}) }, action === "create" ? 201 : 200);
+  return result(
+    { ...response, ...(token && env.CABINET_SOURCE_MODE === "synthetic" ? { token } : {}) },
+    action === "create" ? 201 : 200,
+  );
 }
 export function isCabinetApi(path) {
   return (
@@ -510,31 +529,23 @@ export async function cabinetApi(request, env) {
   if (path === "/api/admin/login" && method === "POST") {
     if (await limited(env, "owner", request))
       return fail("rate_limited", 429, { "retry-after": "60" });
-    if (
-      !env.CABINET_SESSION_SECRET ||
-      typeof body.password !== "string" ||
-      body.password.length > 1024 ||
-      !equal(await digest(body.password), env.CABINET_OWNER_PASSWORD_SHA256 || "")
-    ) {
-      return fail("invalid_credentials", 401);
-    }
-    const expires = String(Math.floor(Date.now() / 1000) + 43200);
-    const mac = await ownerSignature(expires, env.CABINET_SESSION_SECRET);
-    return result({ role: "owner" }, 200, {
-      "set-cookie": cookie("cantor_owner_session", `${expires}.${mac}`, 43200),
-    });
+    return telegramLogin(body, env);
   }
   if (path.startsWith("/api/staff/")) return staffApi(request, env, path, body);
   if (path.startsWith("/api/admin/")) {
-    const owner = await ownerAuthorized(request, env);
-    const staff = owner ? null : await staffSession(request, env);
+    const staff = await telegramAdmin(request, env);
+    const owner = staff?.role === "owner";
     if (!owner && !staff?.grant.admin) return fail("unauthorized", 401);
     if (path === "/api/admin/session" && method === "GET")
       return result(owner ? { role: "owner" } : { role: "staff", name: staff.grant.name });
-    if (path === "/api/admin/logout" && method === "POST")
-      return owner
-        ? result({ ok: true }, 200, { "set-cookie": cookie("cantor_owner_session", "", 0) })
-        : staffLogout(env, staff.hash);
+    if (path === "/api/admin/logout" && method === "POST") {
+      if (!owner) await directory(env).staff({ action: "logout", hash: staff.hash });
+      const headers = new Headers(publicHeaders);
+      headers.append("set-cookie", cookie("cantor_owner_session", "", 0));
+      headers.append("set-cookie", cookie(staffCookie, "", 0));
+      headers.append("set-cookie", cookie("cantor_test_session", "", 0));
+      return Response.json({ ok: true }, { headers });
+    }
     if (path === "/api/admin/staff")
       return owner ? manageStaff(env, method, body) : fail("owner_required", 403);
     if (path === "/api/admin/sandboxes") {
@@ -641,22 +652,40 @@ export async function cabinetApi(request, env) {
       return result({ account: { ...metadata, cabinet: await cabinet(env, id).summary() } }, 201);
     }
     const match = path.match(
-      /^\/api\/admin\/cabinets\/([a-f0-9]{12})(?:\/(activate|retry|employees|reset|revoke|access-links|reissue-link|revoke-link|refresh|open|sandbox-staff))?$/,
+      /^\/api\/admin\/cabinets\/([a-f0-9]{12})(?:\/(activate|retry|employees|reset|revoke|access-links|reissue-link|revoke-link|refresh|open|sandbox-staff|credentials|activity))?$/,
     );
     if (!match) return fail("not_found", 404);
     const [, id, action] = match;
     if (!owner && !staffCabinets.has(id)) return fail("cabinet_not_found", 404);
     const stub = cabinet(env, id);
-    if (action === "open" || action === "sandbox-staff") {
+    if (action === "credentials" || action === "activity") {
       if (!owner) return fail("owner_required", 403);
-      if (!(await stub.sandbox())) return fail("cabinet_not_found", 404);
+      if (method !== "POST") return fail("method_not_allowed", 405);
+      if (action === "credentials") return issueCredentials(env, id, body);
+      if (typeof body.active !== "boolean") return fail("invalid_activity");
+      return asResult(await stub.setActivity(body.active));
+    }
+    if (action === "open" || action === "sandbox-staff") {
       if (action === "sandbox-staff") {
+        if (!owner) return fail("owner_required", 403);
+        if (!(await stub.sandbox())) return fail("cabinet_not_found", 404);
         if (method === "GET") return asResult(await directory(env).sandboxAssignments(id));
         if (method !== "POST") return fail("method_not_allowed", 405);
         if (!Array.isArray(body.staffIds)) return fail("invalid_staff_grant");
         return asResult(await directory(env).sandboxAssignments(id, body.staffIds));
       }
       if (method !== "POST") return fail("method_not_allowed", 405);
+      if (!(await stub.isActive())) return fail("cabinet_inactive", 409);
+      if (!owner) {
+        if (!(await stub.attachStaff(await delegation(staff.hash, id), staff.grant)))
+          return fail("cabinet_not_found", 404);
+        if (!(await directory(env).staff({ action: "switch", hash: staff.hash, workspaceId: id })))
+          return fail("unauthorized", 401);
+        const headers = new Headers(publicHeaders);
+        headers.append("set-cookie", cookie(staffCookie, staff.raw, 43200));
+        headers.append("set-cookie", cookie("cantor_test_session", "", 0));
+        return Response.json({ ok: true }, { headers });
+      }
       const token = random();
       const session = await stub.attachStaff(await digest(token), {
         id: "owner",
@@ -684,6 +713,11 @@ export async function cabinetApi(request, env) {
     }
     if (action === "refresh") return asResult(await stub.refresh());
     if (action === "retry") return asResult(await stub.retry());
+    if (
+      ["access-links", "reissue-link"].includes(action) &&
+      env.CABINET_SOURCE_MODE !== "synthetic"
+    )
+      return fail("link_retired", 410);
     if (action === "access-links") {
       const name = typeof body.name === "string" ? body.name.trim() : "";
       if (!name || name.length > 120) return fail("invalid_access_name");
@@ -708,6 +742,7 @@ export async function cabinetApi(request, env) {
     return fail("method_not_allowed", 405);
   }
   if (path === "/api/cabinet/exchange" && method === "POST") {
+    if (env.CABINET_SOURCE_MODE !== "synthetic") return fail("link_retired", 410);
     if (await limited(env, "employee", request))
       return fail("rate_limited", 429, { "retry-after": "60" });
     if (
@@ -730,18 +765,31 @@ export async function cabinetApi(request, env) {
       return fail("rate_limited", 429, { "retry-after": "60" });
     const login = typeof body.login === "string" ? body.login.trim().toLowerCase() : "";
     if (
-      !accountId(body.workspaceId) ||
       !employeeLogin(login) ||
       typeof body.password !== "string" ||
+      !body.password ||
       body.password.length > 256
-    ) {
+    )
       return fail("invalid_credentials", 401);
-    }
-    const data = await cabinet(env, body.workspaceId).login(login, body.password);
+    const store = directory(env);
+    const target =
+      env.CABINET_SOURCE_MODE === "synthetic" && accountId(body.workspaceId)
+        ? body.workspaceId
+        : await store.lookupLogin(login);
+    const staff = target?.startsWith("staff:");
+    const data =
+      target && !staff
+        ? await cabinet(env, target).login(login, body.password)
+        : await store.login(login, body.password, target?.slice(6) || "missing");
     if (!data) return fail("invalid_credentials", 401);
-    return result(data.identity, 200, {
-      "set-cookie": cookie("cantor_test_session", `${body.workspaceId}.${data.token}`, 43200),
-    });
+    const headers = new Headers(publicHeaders);
+    if (staff) headers.append("set-cookie", cookie(staffCookie, data.token, 43200));
+    headers.append(
+      "set-cookie",
+      cookie("cantor_test_session", staff ? "" : target + "." + data.token, staff ? 0 : 43200),
+    );
+    if (!staff) headers.append("set-cookie", cookie(staffCookie, "", 0));
+    return Response.json(staff ? { staff: true } : data.identity, { headers });
   }
   if (path === "/api/cabinet/logout" && method === "POST" && staffRaw(request))
     return staffLogout(env, (await staffSession(request, env))?.hash);

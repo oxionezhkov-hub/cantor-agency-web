@@ -196,6 +196,7 @@ test("real staff-cookie route uses its resolved workspace for the gallery render
           };
         assert.equal(name, "cabinet:" + account);
         return {
+          isActive: () => true,
           ownedFeedImage(token, key) {
             assert.equal(token, expected);
             return key === asset.key ? asset : null;
@@ -220,7 +221,7 @@ test("real staff-cookie route uses its resolved workspace for the gallery render
     assert.equal((await cabinetApi(new Request(url), env)).status, 401);
     assert.equal(calls, 0);
     const response = await cabinetApi(
-      new Request(url, { headers: { cookie: "cantor_staff_session=" + raw } }),
+      new Request(url, { headers: { cookie: "cantor_staff_v2=" + raw } }),
       env,
     );
     assert.equal(response.status, 200);
