@@ -1,4 +1,4 @@
-import { cabinetFetch } from "../cabinet-admin/transport.ts";
+import { cabinetFetch, cabinetUrl } from "../cabinet-admin/transport.ts";
 import { useState, type FormEvent } from "react";
 
 type Portrait = { uploadedAt: string };
@@ -81,7 +81,7 @@ export function CabinetPortrait({
         <div className="cabinet-portrait-current">
           <img
             alt="Подтверждённый портрет преподавателя"
-            src={endpoint + "/portrait?v=" + encodeURIComponent(current.uploadedAt)}
+            crossOrigin="use-credentials" src={cabinetUrl(endpoint + "/portrait?v=" + encodeURIComponent(current.uploadedAt))}
           />
           <span role={saved ? "status" : undefined}>Портрет установлен</span>
         </div>
