@@ -1,0 +1,161 @@
+.aw .linked-feed {
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.aw .linked-feed p {
+  color: #6e6862;
+  margin: 6px 0 0;
+  line-height: 1.55;
+  max-width: 80ch;
+}
+.linked-feed p a {
+  color: #392f28;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lf-header,
+.lf-title,
+.lf-tabs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lf-title,
+.lf-tabs {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.lf-header .aw-btn {
+  margin-left: auto;
+}
+.lf-icon {
+  color: #246448;
+  width: 42px;
+  height: 42px;
+  padding: 9px;
+  background: #eef6f1;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.lf-status,
+.lf-tabs strong {
+  background: #f5f4f1;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.lf-status[data-on="true"] {
+  color: #226246;
+  background: #edf6f1;
+}
+.lf-summary,
+.lf-facts {
+  margin: 20px 0 0;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.lf-summary dt,
+.lf-tabs span,
+.lf-facts h4 {
+  color: #736d66;
+  font-weight: 400;
+}
+.lf-summary dd {
+  margin: 6px 0 0;
+  font-weight: 500;
+  font-size: 15px;
+}
+.lf-tabs {
+  margin-top: 20px;
+}
+.lf-warning {
+  color: #b43b1d;
+}
+.lf-issues {
+  padding: 0;
+  margin: 16px 0 0;
+}
+.lf-issues li,
+.lf-facts > div > div {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.lf-issues strong {
+  min-width: 145px;
+}
+.lf-issues strong,
+.lf-facts strong {
+  font-weight: 500;
+}
+.lf-issues li:last-child,
+.lf-facts > div > div:last-child {
+  padding-bottom: 0;
+}
+.lf-facts {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+  padding-top: 0;
+  border: 0;
+}
+.lf-facts h4 {
+  margin-bottom: 10px;
+}
+.lf-facts > div > div {
+  justify-content: space-between;
+}
+@container (max-width:720px) {
+  .linked-feed .aw-panel {
+    padding: 18px;
+  }
+  .lf-header {
+    flex-wrap: wrap;
+  }
+  .lf-icon {
+    display: none;
+  }
+  .lf-header .aw-btn {
+    width: 100%;
+  }
+  .lf-summary,
+  .lf-facts {
+    grid-template-columns: 1fr;
+  }
+  .lf-summary > div {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+  }
+  .lf-summary dd {
+    margin: 0;
+    font-size: 13px;
+  }
+  .lf-issues li {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .lf-tabs span {
+    width: 100%;
+  }
+}
+.lf-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.lf-rows li {
+  padding: 6px 10px;
+  background: #fff3ec;
+  color: #913619;
+  border-radius: 6px;
+}
