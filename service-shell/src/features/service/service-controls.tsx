@@ -82,7 +82,7 @@ export function ServiceSelect({
     </Select.Root>
   );
 }
-const MONTHS = [
+export const MONTHS = [
   "Январь",
   "Февраль",
   "Март",
