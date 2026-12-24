@@ -22,11 +22,12 @@ export async function cabinetRequest<T>(
 }
 
 export class CabinetError extends Error {
-  constructor(
-    public code: string,
-    public status: number,
-  ) {
+  code: string;
+  status: number;
+  constructor(code: string, status: number) {
     super(messages[code] || "Не удалось выполнить действие. Попробуйте ещё раз.");
+    this.code = code;
+    this.status = status;
   }
 }
 
