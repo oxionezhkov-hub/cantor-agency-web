@@ -4627,7 +4627,7 @@ function publicReportJob(job) {
 // client manager tagged to check it and send it on to the clients. Once per report.
 async function reportPostToChat(env, job) {
   const kv = env.AGENCY_DASHBOARD_KV;
-  if (job.postedAt || !env.CONTROL_BOT_TOKEN) return;
+  if (job.postedAt || !env.CONTROL_BOT_TOKEN || botNotificationsPaused()) return;
   try {
     const work = (await listByPrefix(kv, 'bot:chat:')).find((c) => c.kind === 'work');
     if (!work) throw new Error('рабочий чат не найден — добавьте бота в рабочий чат');
@@ -4880,7 +4880,19 @@ function botIsOwner(env, userId) {
 // Long texts are split on line breaks to stay under Telegram's 4096-char limit.
 // Telegram rejects messages over 4096 chars, so long texts go out in several messages,
 // split on line breaks (every line is self-contained HTML).
+const BOT_HOLIDAY_START_MS = Date.parse('2026-12-30T00:00:00+03:00');
+const BOT_HOLIDAY_END_MS = Date.parse('2027-01-04T00:00:00+03:00');
+
+function botNotificationsPaused(nowMs = Date.now()) {
+  return nowMs >= BOT_HOLIDAY_START_MS && nowMs < BOT_HOLIDAY_END_MS;
+}
+
 async function botSend(env, chatId, text, extra = {}) {
+  if (botNotificationsPaused()) return;
+  return botReply(env, chatId, text, extra);
+}
+
+async function botReply(env, chatId, text, extra = {}) {
   extra = await atPersonalizeExtra(env, chatId, extra);
   const chunks = [];
   let cur = '';
@@ -5683,7 +5695,7 @@ async function botOnReaction(env, upd) {
 async function botOnOwnerMessage(env, msg) {
   const kv = env.AGENCY_DASHBOARD_KV;
   const text = String(msg.text || '').trim();
-  const reply = (body) => botSend(env, msg.chat.id, body);
+  const reply = (body) => botReply(env, msg.chat.id, body);
   const [cmdRaw, ...args] = text.split(/\s+/);
   const cmd = cmdRaw.startsWith('/') ? cmdRaw.slice(1).split('@')[0].toLowerCase() : null;
 
@@ -5800,7 +5812,7 @@ async function botFindAvitoAccounts(env, text) {
 }
 
 async function botSendAutoloadErrors(env, chatId, query) {
-  const reply = (body) => botSend(env, chatId, body);
+  const reply = (body) => botReply(env, chatId, body);
   const found = await botFindAvitoAccounts(env, query);
   if (!found.length) {
     const all = (await listByPrefix(env.AVITO_KV, 'account:')).map((a) => a.name).sort();
@@ -6632,6 +6644,7 @@ async function botBuildMetricsReport(env, nowMs) {
 }
 
 async function botRunChecks(env, nowMs) {
+  if (botNotificationsPaused(nowMs)) return;
   const kv = env.AGENCY_DASHBOARD_KV;
   const byId = await botProjectsById(kv);
   const { date, hh, mm } = botMsk(nowMs);
@@ -7442,7 +7455,7 @@ async function atEnsureNewMembers(env) {
     team.users.push(user);
     await atPutTeam(kv, team);
     await atTouch(kv, ['#team']);
-    const sent = await atWelcomeMember(env, user);
+    const sent = !botNotificationsPaused() && await atWelcomeMember(env, user);
     await botNotifyOwner(env, [
       `👤 <b>В команду добавлен(а) ${escapeHtml(user.name)}</b> — ${escapeHtml(user.roleLabel)}${user.tgUsername ? ` (@${escapeHtml(user.tgUsername)})` : ''}.`,
       sent
@@ -11617,7 +11630,7 @@ async function atLinkTelegram(env, msg, param) {
   const team = await atGetTeam(env);
   const user = team.users.find((u) => u.id === m[1]);
   if (!user || !user.active || m[2] !== (await atTgStartParam(team, user)).split('_').pop()) {
-    await botSend(env, msg.chat.id, 'Ссылка устарела. Откройте Avito Tasks и нажмите «Подключить Telegram» ещё раз.');
+    await botReply(env, msg.chat.id, 'Ссылка устарела. Откройте Avito Tasks и нажмите «Подключить Telegram» ещё раз.');
     return true;
   }
   // One Telegram account per person: drop it from anyone else it was tied to.
@@ -11629,7 +11642,7 @@ async function atLinkTelegram(env, msg, param) {
   if (user.role !== 'owner') {
     await botApi(env, 'setMyCommands', { commands: AT_EMPLOYEE_COMMANDS, scope: { type: 'chat', chat_id: Number(user.tgId) } });
   }
-  await botSend(env, msg.chat.id, [
+  await botReply(env, msg.chat.id, [
     `✅ <b>${escapeHtml(atFirstName(user.name))}, Telegram подключён.</b>`,
     'Сюда будут приходить новые задачи для вас, напоминания о сроках (за час и когда срок вышел), отметки «готово» по вашим задачам и сводка в 10:00.',
     '',
@@ -11649,8 +11662,8 @@ async function atOnMemberMessage(env, msg, user) {
   // Added before they had opened the bot: the first message (usually /start) gets their access.
   if (!user.welcomedAt && !user.activatedAt && AT_NEW_MEMBERS.some((m) => m.id === user.id) && (await atWelcomeMember(env, user))) return;
   const cmd = text.startsWith('/') ? text.slice(1).split(/[\s@]/)[0].toLowerCase() : null;
-  if (cmd === 'tasks' || cmd === 'my') return botSend(env, msg.chat.id, await atBuildMyTasks(env, user), { reply_markup: { inline_keyboard: [[{ text: 'Открыть Avito Tasks', url: AT_PAGE_URL }]] } });
-  return botSend(env, msg.chat.id, [
+  if (cmd === 'tasks' || cmd === 'my') return botReply(env, msg.chat.id, await atBuildMyTasks(env, user), { reply_markup: { inline_keyboard: [[{ text: 'Открыть Avito Tasks', url: AT_PAGE_URL }]] } });
+  return botReply(env, msg.chat.id, [
     `<b>${escapeHtml(atFirstName(user.name))}, я присылаю ваши задачи из Avito Tasks.</b>`,
     'Новые задачи для вас, напоминание за час до срока и когда срок вышел, сводка в 10:00. Под задачей — кнопки «Беру в работу» и «Готово».',
     '',
@@ -12112,7 +12125,7 @@ async function anbMarkAnswered(env, bot, token, chatId, { via, by, text }) {
 async function anbNotifyOwner(env, token, text, extra) {
   const body = { chat_id: ANB_OWNER_ID, text, parse_mode: 'HTML', ...(extra || {}) };
   const sent = await anbApi(token, 'sendMessage', body);
-  if (!sent.ok && env.CONTROL_BOT_TOKEN) {
+  if (!sent.ok && env.CONTROL_BOT_TOKEN && !botNotificationsPaused()) {
     // The buttons only work in this bot — through the control bot just say how to get them.
     const hint = body.reply_markup ? '\n\nЧтобы выдать доступ кнопками, запустите этого бота и попросите человека написать ему ещё раз.' : '';
     await anbApi(env.CONTROL_BOT_TOKEN, 'sendMessage', { chat_id: ANB_OWNER_ID, text: text + hint, parse_mode: 'HTML' });

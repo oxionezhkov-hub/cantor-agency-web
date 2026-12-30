@@ -44,3 +44,28 @@ test('scheduled owner notifications omit both daily digests and inactive clients
   assert.match(sent[0], /Не внесены в дашборд: Active client$/);
   assert.match(sent[1], /Отчёт до 13:00 не отправлен:<\/b> Active client$/);
 });
+
+test('holiday pause stops scheduled notifications and keeps direct replies available', async () => {
+  class HolidayClock extends Date {
+    static now() { return Date.parse('2027-01-02T09:00:00+03:00'); }
+  }
+  const sent = [];
+  const context = vm.createContext({ Date: HolidayClock, sent });
+  vm.runInContext(worker, context);
+  vm.runInContext(`
+    atPersonalizeExtra = async (env, chatId, extra) => extra;
+    botApi = async (env, method, message) => { sent.push(message.text); return { ok: true }; };
+  `, context);
+  await vm.runInContext(`
+    botRunChecks({}, Date.now());
+  `, context);
+  await vm.runInContext(`
+    (async () => {
+      await botSend({}, 1, 'notification');
+      await botReply({}, 1, 'direct reply');
+    })();
+  `, context);
+  assert.deepEqual(sent, ['direct reply']);
+  assert.equal(vm.runInContext("botNotificationsPaused(Date.parse('2027-01-03T23:59:59+03:00'))", context), true);
+  assert.equal(vm.runInContext("botNotificationsPaused(Date.parse('2027-01-04T00:00:00+03:00'))", context), false);
+});
