@@ -127,7 +127,7 @@
 .cabinet-admin-grid {
   display: grid;
   grid-template-columns: minmax(210px, 0.54fr) minmax(0, 1fr);
-  column-gap: 16px;
+  gap: 16px;
   align-items: start;
 }
 .cabinet-card {
@@ -144,7 +144,7 @@
 }
 .cabinet-form label {
   display: grid;
-  gap: 5px;
+  gap: 7px;
   font-size: 13px;
   font-weight: 630;
 }
@@ -243,10 +243,10 @@
 .cabinet-status,
 .cabinet-invite {
   display: grid;
-  gap: 5px;
+  gap: 7px;
   background: #f5f3ef;
-  padding: 12px;
-  margin: 12px 0;
+  padding: 16px;
+  margin: 16px 0;
   border-radius: 9px;
   overflow-wrap: anywhere;
 }
@@ -263,9 +263,9 @@
   flex-direction: column;
   align-items: flex-start;
   margin: 14px 4px;
-  gap: 5px;
+  gap: 7px;
 }
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .cabinet-admin-grid,
   .cabinet-add-employee {
     grid-template-columns: 1fr;
@@ -479,14 +479,14 @@
   font-size: 18px;
   font-weight: 700;
 }
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .staff-layout {
     grid-template-columns: 1fr;
   }
 }
 
 .cabinet-portrait {
-  margin: 12px 0;
+  margin: 16px 0;
   padding: 10px 12px;
   border: 1px solid var(--color-line);
   border-radius: 10px;
@@ -547,7 +547,197 @@
 .cabinet-credentials .cabinet-button {
   white-space: normal;
 }
-.cabinet-accounts .cabinet-inactive {
+.cabinet-card {
+  scroll-margin-top: 76px;
+  overflow-wrap: anywhere;
+}
+.cabinet-card:focus:not(:focus-visible) {
+  outline: none;
+}
+.cabinet-button {
+  max-width: 100%;
+  white-space: normal;
+  text-decoration: none;
+}
+.cabinet-button:enabled:hover,
+a.cabinet-button:hover {
+  filter: brightness(0.96);
+}
+.cabinet-directory {
+  max-height: max(360px, calc(100dvh - 300px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  margin: 0 -4px 14px;
+}
+.cabinet-accounts button[aria-pressed="true"] {
+  background: #fff0ec;
+  box-shadow: inset 3px 0 #d5311a;
+}
+.cabinet-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.cabinet-state:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--state-color, #89847c);
+}
+.cabinet-state[data-state="ready"] {
+  --state-color: #228157;
+}
+.cabinet-state[data-state="partial"] {
+  --state-color: #b56a09;
+}
+.cabinet-state[data-state="failed"] {
+  --state-color: #c3301c;
+  color: #a32918;
+}
+.cabinet-state:is([data-state="running"], [data-state="queued"]) {
+  --state-color: #4279ad;
+}
+.cabinet-card[aria-labelledby="cabinet-name"] > .owner-checklist-links,
+.cabinet-refresh {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+#cabinet-name {
+  margin: 0;
+}
+.cabinet-refresh p {
+  margin: 0;
+  font-size: 13px;
+}
+.cabinet-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 6px 0;
+}
+.cabinet-metrics div {
+  padding: 10px;
+  background: white;
+  border-radius: 8px;
+}
+.cabinet-metrics dt {
+  color: var(--cabinet-muted);
+  font-size: 13px;
+}
+.cabinet-metrics dd {
+  margin: 0;
+  font-size: 20px;
   font-weight: 650;
-  color: #9a271c;
+  font-variant-numeric: tabular-nums;
+}
+.cabinet-back {
+  display: none;
+}
+.cabinet-admin .comment-queue {
+  --comment-line: var(--cabinet-line);
+  --comment-ink: var(--cabinet-ink);
+  --comment-muted: var(--cabinet-muted);
+  --comment-accent: #d5311a;
+  max-width: none;
+  padding: 24px 0 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cabinet-admin .comment-queue-filters label {
+  font-size: 14px;
+  min-width: 0;
+}
+.cabinet-admin .comment-queue-filters select,
+.cabinet-admin .comment-queue-filters input {
+  width: 100%;
+  min-width: 0;
+}
+.cabinet-admin .comment-queue-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cabinet-admin .comment-queue-items {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cabinet-title select,
+.cabinet-title .cabinet-form,
+.cabinet-form label {
+  min-width: 0;
+  max-width: 100%;
+}
+.cabinet-title .cabinet-form {
+  margin: 0;
+}
+.staff-layout:not(:has(.staff-editor)) {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 800px) {
+  .cabinet-card {
+    scroll-margin-top: 150px;
+    padding: 16px;
+  }
+  .cabinet-card[aria-labelledby="cabinet-name"]:has(> p[role="status"]) {
+    min-height: min(580px, 75dvh);
+  }
+  .cabinet-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--cabinet-muted);
+    font-size: 14px;
+    margin-bottom: 16px;
+  }
+  .cabinet-directory {
+    max-height: none;
+  }
+  .cabinet-title .cabinet-form {
+    width: 100%;
+  }
+}
+@media (max-width: 560px) {
+  .cabinet-top nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cabinet-top nav a {
+    padding: 6px;
+    font-size: 12px;
+    justify-content: center;
+  }
+  .cabinet-create-actions,
+  .cabinet-create-actions button {
+    width: 100%;
+  }
+  .cabinet-create-actions .primary {
+    order: -1;
+  }
+  .cabinet-metrics {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .cabinet-metrics div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+  }
+  .cabinet-metrics dd {
+    font-size: 16px;
+  }
+  .cabinet-status {
+    padding: 12px;
+  }
+  .staff-issued {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cabinet-admin .comment-queue-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
