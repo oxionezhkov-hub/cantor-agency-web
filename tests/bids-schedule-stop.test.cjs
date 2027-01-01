@@ -130,3 +130,23 @@ test('January pauses follow Moscow dates and block writes within regular hours',
  assert.deepEqual(c.calls.map(call => call.path), ['/cpxpromo/1/getPromotionsByItemIds', '/cpxpromo/1/remove']);
  assert.equal(c.records['mbids:state:f17e0529eaf0'].items[101].selectedType, 'none');
 });
+
+test('Lyutova can manage promotion directly in Avito during the holidays', async () => {
+ const c = setup();
+ const accountId = 'cd4065336e75';
+ c.accountId = accountId;
+ assert.equal(c.mbidsHolidayClientManaged(accountId, '2027-01-01'), true);
+ assert.equal(c.mbidsHolidayClientManaged(accountId, '2027-01-10'), true);
+ assert.equal(c.mbidsHolidayClientManaged(accountId, '2027-01-11'), false);
+ vm.runInContext("mbidsMsk = () => ({date:'2027-01-10', hour:9, dow:6});", c);
+ for (const options of [{}, { ids: ['101'], force: true }, { scheduleStopsOnly: true }]) {
+   c.options = options;
+   const result = await vm.runInContext("mbidsProcess(env, accountId, options)", c);
+   assert.equal(result.clientManaged, true);
+ }
+ for (const decision of [{ status: 'ok', wantPenny: 7000 }, c.decision]) {
+   c.decision = decision;
+   await vm.runInContext("mbidsApplyDecision(env, accountId, 'test', '101', state.items[101], decision, {})", c);
+ }
+ assert.equal(c.calls.length, 0);
+});
