@@ -108,3 +108,25 @@ test('a queued manual bid is cancelled if its working window closes during pacin
  vm.runInContext("mbidsMsk=()=>({hour:h,dow:3});sleep=async()=>{h=22}",c);
  await vm.runInContext("mbidsApplyDecision(env,'a','test','101',st,decision,control)",c);assert.equal(c.calls.length,0);assert.equal(c.st.promotionStopped,true);
 });
+
+test('January pauses follow Moscow dates and block writes within regular hours', async () => {
+ const c = setup();
+ const paused = (id, date) => c.mbidsJanuaryPaused(id, date);
+ assert.equal(paused('19486c6a0713', '2027-01-03'), true);
+ assert.equal(paused('19486c6a0713', '2027-01-04'), false);
+ assert.equal(paused('19486c6a0713', '2027-01-07'), true);
+ assert.equal(paused('19486c6a0713', '2027-01-10'), true);
+ assert.equal(paused('19486c6a0713', '2027-01-11'), false);
+ assert.equal(paused('dee257da05eb', '2027-01-04'), false);
+ assert.equal(paused('6c974a5d5326', '2027-01-04'), true);
+ assert.equal(paused('6c974a5d5326', '2027-01-05'), false);
+ assert.equal(paused('f17e0529eaf0', '2027-01-10'), true);
+ assert.equal(paused('f17e0529eaf0', '2027-01-11'), false);
+ assert.equal(paused('6816408308b2', '2027-01-05'), true);
+ vm.runInContext("mbidsMsk = () => ({date:'2027-01-01', hour:18, dow:4});", c);
+ await vm.runInContext("mbidsApplyDecision(env,'f17e0529eaf0','test','101',state.items[101],{status:'ok',wantPenny:7000},{items:cfg.items})",c);
+ assert.equal(c.calls.length,0);
+ await vm.runInContext("mbidsScheduleStops(env,'f17e0529eaf0',{},cfg,state,'test',5000)", c);
+ assert.deepEqual(c.calls.map(call => call.path), ['/cpxpromo/1/getPromotionsByItemIds', '/cpxpromo/1/remove']);
+ assert.equal(c.records['mbids:state:f17e0529eaf0'].items[101].selectedType, 'none');
+});
