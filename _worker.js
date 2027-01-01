@@ -14182,6 +14182,23 @@ async function mbidsLoadBids(token, id, st) {
 }
 
 // Какая ставка должна стоять сейчас и почему. Возвращает { status, reason, wantPenny } (wantPenny null — не трогать).
+// Moscow dates. The end date is the first day on the regular schedule.
+const MBIDS_JANUARY_PAUSES = {
+  '19486c6a0713': [['2027-01-01', '2027-01-04'], ['2027-01-07', '2027-01-11']], // Валиуллова
+  'dee257da05eb': [['2027-01-01', '2027-01-04']], // Лазарева
+  '6c974a5d5326': [['2027-01-01', '2027-01-05']], // Добрынина
+  '6816408308b2': [['2027-01-01', null]], // Симагина — дата возобновления ещё не согласована
+  'e54ce32a0dd0': [['2027-01-01', '2027-01-11']], // Ромашова
+  'f17e0529eaf0': [['2027-01-01', '2027-01-11']], // Топчиянц
+  '669ec4b6f92e': [['2027-01-01', '2027-01-11']], // Чакова
+  '64486165e886': [['2027-01-01', '2027-01-11']], // Алексеева
+};
+
+function mbidsJanuaryPaused(accountId, date) {
+  return (MBIDS_JANUARY_PAUSES[accountId] || []).some(([from, until]) =>
+    date >= from && (until === null || date < until));
+}
+
 function mbidsOutsideSchedule(c, now) {
   const hours = Array.isArray(c.hours) && c.hours.length ? c.hours : null;
   const days = Array.isArray(c.days) && c.days.length ? c.days : null;
@@ -14211,8 +14228,14 @@ async function mbidsApplyDecision(env, accountId, token, id, st, decision, contr
   if ((control[operation] || 0) > Date.now()) {
     st.status = 'pending'; st.reason = 'Авито ограничил запросы; действие будет повторено'; return;
   }
+  const now = mbidsMsk();
+  const holiday = mbidsJanuaryPaused(accountId, now.date);
   const config = control.items && control.items[id];
-  if (config && (!config.on || remove && decision.reason === MBIDS_REASONS.time && !mbidsOutsideSchedule(config, mbidsMsk()) || !remove && mbidsOutsideSchedule(config, mbidsMsk()))) {
+  if (!remove && holiday) {
+    st.status = 'stop'; st.reason = MBIDS_REASONS.time;
+    return;
+  }
+  if (config && !(remove && holiday) && (!config.on || remove && decision.reason === MBIDS_REASONS.time && !mbidsOutsideSchedule(config, now) || !remove && mbidsOutsideSchedule(config, now))) {
     st.status = 'pending'; st.reason = 'Рабочее время изменилось; действие будет проверено заново'; return;
   }
   try {
@@ -14249,7 +14272,8 @@ async function mbidsScheduleStops(env, accountId, account, cfg, state, token, bu
   const cached = await kv.get(`mbids:control-cooldown:${accountId}:remove`, 'json');
   const control = { remove: cached && cached.until || 0, items: cfg.items };
   const now = mbidsMsk();
-  const candidates = Object.keys(cfg.items).filter((id) => cfg.items[id].on && mbidsOutsideSchedule(cfg.items[id], now));
+  const holiday = mbidsJanuaryPaused(accountId, now.date);
+  const candidates = Object.keys(cfg.items).filter((id) => holiday || (cfg.items[id].on && mbidsOutsideSchedule(cfg.items[id], now)));
   // A bulk read confirms the real mode without spending the 20/min getBids quota.
   // Never trust a previous remove forever: promotion may be enabled outside us.
   const verified = new Set();
@@ -14288,7 +14312,8 @@ async function mbidsScheduleStops(env, accountId, account, cfg, state, token, bu
   await Promise.all(Array.from({ length: 4 }, async () => {
     while (queue.length && Date.now() - started < budgetMs && (control.remove || 0) <= Date.now()) {
       const id = queue.shift(), c = cfg.items[id];
-      if (!mbidsOutsideSchedule(c, mbidsMsk())) continue;
+      const current = mbidsMsk();
+      if (!mbidsJanuaryPaused(accountId, current.date) && (!c.on || !mbidsOutsideSchedule(c, current))) continue;
       const st = { ...(state.items[id] || {}) };
       await mbidsApplyDecision(env, accountId, token, id, st, { status: 'stop', reason: MBIDS_REASONS.time, action: 'remove', wantPenny: null }, control);
       st.checkedAt = Date.now(); changes[id] = st; processed++;
@@ -14360,7 +14385,7 @@ async function mbidsProcess(env, accountId, { ids = null, force = false, budgetM
     await kv.put(`mbids:state:${accountId}`, JSON.stringify(state));
     return { processed: 0, error: 'auth' };
   }
-  if (scheduleStopsOnly) return mbidsScheduleStops(env, accountId, account, cfg, state, token, budgetMs);
+  if (scheduleStopsOnly || mbidsJanuaryPaused(accountId, mbidsMsk().date)) return mbidsScheduleStops(env, accountId, account, cfg, state, token, budgetMs);
   const control = { items: cfg.items };
   for (const op of ['remove', 'setManual']) {
     const cached = await kv.get(`mbids:control-cooldown:${accountId}:${op}`, 'json');
@@ -14472,7 +14497,8 @@ async function mbidsCron(env) {
   const urgent = [];
   for (const acc of accIds) {
     const cfg = await mbidsGet(kv, `mbids:cfg:${acc}`, { items: {} });
-    if (Object.values(cfg.items).some((c) => c.on && mbidsOutsideSchedule(c, mbidsMsk()))) urgent.push(acc);
+    const now = mbidsMsk();
+    if (mbidsJanuaryPaused(acc, now.date) || Object.values(cfg.items).some((c) => c.on && mbidsOutsideSchedule(c, now))) urgent.push(acc);
   }
   await Promise.all(Array.from({ length: 2 }, async () => {
     while (urgent.length) {
@@ -14487,7 +14513,9 @@ async function mbidsCron(env) {
   for (let i = 0; i < ordered.length; i++) {
     if (Date.now() - started > 8 * 60 * 1000) break;
     const acc = ordered[i];
-    await mbidsProcess(env, acc).catch((e) => console.error('mbids process failed', acc, e && e.stack));
+    if (!mbidsJanuaryPaused(acc, mbidsMsk().date)) {
+      await mbidsProcess(env, acc).catch((e) => console.error('mbids process failed', acc, e && e.stack));
+    }
     await kv.put('mbids:cron-next', ordered[(i + 1) % ordered.length]);
   }
 }
