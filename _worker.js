@@ -14199,6 +14199,10 @@ function mbidsJanuaryPaused(accountId, date) {
     date >= from && (until === null || date < until));
 }
 
+function mbidsHolidayClientManaged(accountId, date) {
+  return accountId === 'cd4065336e75' && date >= '2027-01-01' && date < '2027-01-11'; // Лютова
+}
+
 function mbidsOutsideSchedule(c, now) {
   const hours = Array.isArray(c.hours) && c.hours.length ? c.hours : null;
   const days = Array.isArray(c.days) && c.days.length ? c.days : null;
@@ -14229,6 +14233,7 @@ async function mbidsApplyDecision(env, accountId, token, id, st, decision, contr
     st.status = 'pending'; st.reason = 'Авито ограничил запросы; действие будет повторено'; return;
   }
   const now = mbidsMsk();
+  if (mbidsHolidayClientManaged(accountId, now.date)) return;
   const holiday = mbidsJanuaryPaused(accountId, now.date);
   const config = control.items && control.items[id];
   if (!remove && holiday) {
@@ -14364,6 +14369,7 @@ function mbidsDecide(c, st, ctx) {
 
 // Один проход по кабинету. ids — только эти объявления (после правки на странице), force — перечитать шкалу.
 async function mbidsProcess(env, accountId, { ids = null, force = false, budgetMs = 50000, scheduleStopsOnly = false } = {}) {
+  if (mbidsHolidayClientManaged(accountId, mbidsMsk().date)) return { processed: 0, clientManaged: true };
   const kv = env.AVITO_KV;
   const started = Date.now();
   const cfg = await mbidsGet(kv, `mbids:cfg:${accountId}`, { items: {} });
@@ -14496,8 +14502,9 @@ async function mbidsCron(env) {
   // Schedule stops run first, independently of stats/catalog/scale quotas.
   const urgent = [];
   for (const acc of accIds) {
-    const cfg = await mbidsGet(kv, `mbids:cfg:${acc}`, { items: {} });
     const now = mbidsMsk();
+    if (mbidsHolidayClientManaged(acc, now.date)) continue;
+    const cfg = await mbidsGet(kv, `mbids:cfg:${acc}`, { items: {} });
     if (mbidsJanuaryPaused(acc, now.date) || Object.values(cfg.items).some((c) => c.on && mbidsOutsideSchedule(c, now))) urgent.push(acc);
   }
   await Promise.all(Array.from({ length: 2 }, async () => {
